@@ -1,0 +1,24 @@
+# Dependencies & build output
+**/node_modules/
+src/dist/
+__pycache__/
+*.py[cod]
+.venv/
+
+# Secrets & local/personal data — never commit
+.env
+data/
+tracker.xlsx
+output/*
+!output/.gitkeep
+jobs/*
+!jobs/.gitkeep
+*.log
+
+# Personal knowledge base (mount your own copy into data/reference/ in Docker)
+reference/
+
+# Legacy desktop (Tauri) shell — superseded by the web v1 app
+src-tauri/
+
+.DS_Store

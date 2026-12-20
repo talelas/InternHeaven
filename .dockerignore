@@ -1,0 +1,13 @@
+.git
+**/node_modules
+src/dist
+src/frontend/dist
+**/__pycache__
+*.pyc
+.env
+data
+output
+jobs
+tracker.xlsx
+src-tauri
+*.log

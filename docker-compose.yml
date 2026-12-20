@@ -1,0 +1,21 @@
+services:
+  app:
+    build: .
+    image: cv-pipeline:1.0.0
+    container_name: cv-pipeline
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # These override any Windows paths inside .env when running in Docker.
+      HOST: "0.0.0.0"
+      OUTPUT_DIR: /data/output
+      OUTPUT_DIR_PATH: /data/output
+      JOBS_DIR: /data/jobs
+      JOBS_DIR_PATH: /data/jobs
+      REFERENCE_LOG_PATH: /data/reference/PROJECT_REFERENCE_LOG.md
+      TRACKER_FILE: /data/tracker.xlsx
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
