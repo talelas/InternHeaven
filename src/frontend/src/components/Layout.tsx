@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 
@@ -7,23 +7,28 @@ interface LayoutProps {
 }
 
 export function Layout({ children }: LayoutProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(false) // desktop icon-rail mode
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('sidebarCollapsed') === 'true' } catch { return false }
+  }) // icon-rail mode (md and up, persisted)
+
+  useEffect(() => {
+    try { localStorage.setItem('sidebarCollapsed', String(collapsed)) } catch { /* ignore */ }
+  }, [collapsed])
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
       {/* Mobile menu backdrop */}
       <div
-        className={`fixed inset-0 z-40 bg-black/50 transition-opacity lg:hidden ${!mobileMenuOpen ? 'hidden' : ''}`}
+        className={`fixed inset-0 z-40 bg-black/50 transition-opacity md:hidden ${!mobileMenuOpen ? 'hidden' : ''}`}
         onClick={() => setMobileMenuOpen(false)}
         aria-hidden="true"
       />
       
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transition-all duration-300 ease-in-out lg:relative lg:translate-x-0 ${collapsed ? 'lg:w-20' : 'lg:w-64'}
-          ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transition-all duration-300 ease-in-out md:relative md:translate-x-0 ${collapsed ? 'md:w-20' : 'md:w-64'}
+          ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0`}
         aria-label="Sidebar navigation"
       >
         <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
@@ -32,7 +37,7 @@ export function Layout({ children }: LayoutProps) {
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile header */}
-        <header className="lg:hidden sticky top-0 z-30 bg-white border-b border-gray-200">
+        <header className="md:hidden sticky top-0 z-30 bg-white border-b border-gray-200">
           <div className="flex items-center justify-between h-16 px-4">
             <button
               onClick={() => setMobileMenuOpen(true)}

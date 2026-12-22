@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Link, Plus, Loader2, Globe, Edit3, Trash2, CheckCircle, AlertCircle } from 'lucide-react'
+import { Link, Plus, Loader2, Globe, Edit3, Trash2, CheckCircle, AlertCircle, Sparkles } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { notify } from '@/lib/notify'
@@ -30,10 +30,113 @@ interface JobDetails {
   source: string
 }
 
+function normalizePastedUrl(value: string): string {
+  const m = value.match(/https?:\/\/[^\s]+/g)
+  if (!m) return value
+  let u = m[0].replace(/[.,;:]+$/, '')
+  const idx = u.slice(8).search(/https?:\/\//)
+  if (idx >= 0) u = u.slice(0, idx + 8)
+  return u
+}
+
+function cleanUrlToken(u: string): string {
+  let s = u.replace(/[.,;:]+$/, '')
+  const idx = s.slice(8).search(/https?:\/\//)
+  if (idx >= 0) s = s.slice(0, idx + 8)
+  return s
+}
+
+interface ParsedManualPosting {
+  title: string
+  company: string
+  location: string
+  url: string
+  source: string
+  requirements: string[]
+}
+
+function parseManualPosting(raw: string): ParsedManualPosting {
+  const text = raw || ''
+  const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+
+  const urls = (text.match(/https?:\/\/[^\s<>"')]+/g) || []).map(cleanUrlToken)
+  const url = urls.find((u) => /apply|career|job|posting|position/i.test(u)) || urls[0] || ''
+
+  let source = 'Manual'
+  if (/linkedin\.com/i.test(url)) source = 'LinkedIn'
+  else if (/indeed\.com/i.test(url)) source = 'Indeed'
+  else if (/welcometothejungle|wttj/i.test(url)) source = 'Welcome to the Jungle'
+  else if (/glassdoor/i.test(url)) source = 'Glassdoor'
+
+  let title = ''
+  const labeledTitle = text.match(/(?:job\s*)?title\s*[:\-]\s*([^\n]{3,90})/i) || text.match(/(?:position|role)\s*[:\-]\s*([^\n]{3,90})/i)
+  if (labeledTitle) title = labeledTitle[1]
+  if (!title) {
+    const m = text.match(/(?:hiring|looking for|seeking|recruiting)(?:\s+for)?\s+(?:a|an|the)?\s*([^\n.,:;]{3,90})/i)
+    if (m) title = m[1].split(/\s+(?:at|with|to join|to work|to be)\s+/i)[0]
+  }
+  if (!title) {
+    const cand = lines.slice(0, 14).find((l) => /(intern|stage|software|developer|engineer|data|frontend|backend|full.?stack|devops|analyst|scientist|optimisation|optimization)/i.test(l) && !l.includes('@') && !l.includes('http'))
+    if (cand) title = cand
+  }
+  title = title.replace(/^[-*•\s]+/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 90)
+
+  let company = ''
+  const labeledCo = text.match(/(?:company|employer|organization|organisation)\s*[:\-]\s*([^\n]{2,70})/i)
+  if (labeledCo) company = labeledCo[1].split(/,|\s-\s/)[0].trim()
+  if (!company) {
+    const m = text.slice(0, 3000).match(/\bat\s+([A-ZÀ-Ÿ][A-Za-z0-9À-ÿ&.'’ -]{1,50}?)(?:\s+(?:is hiring|recruits|seeks)|\.|,|\n|$)/)
+    if (m) company = m[1].trim()
+  }
+  if (!company) {
+    const m = text.match(/([A-ZÀ-Ÿ][A-Za-z0-9À-ÿ&.'’ -]{1,50}?)\s+is hiring/i)
+    if (m) company = m[1].trim()
+  }
+  if (!company) {
+    const root = url.replace(/^https?:\/\//, '').split('/')[0].split('.')[0] || ''
+    if (root && !/^(gmail|yahoo|outlook|hotmail|proton|icloud)$/i.test(root)) {
+      company = root.charAt(0).toUpperCase() + root.slice(1)
+    }
+  }
+
+  let location = ''
+  const labeledLoc = text.match(/(?:location|based in|work location|lieu)\s*[:\-]\s*([^\n]{2,60})/i)
+  if (labeledLoc) location = labeledLoc[1].trim().slice(0, 60)
+  if (!location) {
+    const known = ['Tunis, Tunisia', 'Hybrid', 'Remote', 'Télétravail', 'Tunis', 'Paris, France', 'Paris', 'France', 'Tunisia']
+    let best: string | null = null
+    let bestIdx = Infinity
+    for (const k of known) {
+      const i = text.toLowerCase().indexOf(k.toLowerCase())
+      if (i >= 0 && i < bestIdx) { best = k; bestIdx = i }
+    }
+    if (best) location = best
+  }
+
+  // Requirements: bullet lines under a requirements-style heading if present,
+  // otherwise the first bullet lines in the text.
+  const requirements: string[] = []
+  const headingIdx = lines.findIndex((l) => /requirement|qualification|what you.ll bring|skills needed|profil recherch|compétences requises|must have/i.test(l))
+  const bulletRe = /^[-*•✓✔▪·]\s*(.+)$/
+  const collect = (from: number) => {
+    for (let i = from; i < lines.length && requirements.length < 10; i++) {
+      const l = lines[i]
+      if (i > from && /^(about|what we offer|benefits|avantages|how to apply|pour postuler|the role|le poste)\b/i.test(l)) break
+      const m = l.match(bulletRe)
+      if (m) requirements.push(m[1].trim())
+    }
+  }
+  if (headingIdx >= 0) collect(headingIdx + 1)
+  if (!requirements.length) collect(0)
+
+  return { title, company, location, url, source, requirements }
+}
+
 export function JobInput() {
   const navigate = useNavigate()
   const [inputMode, setInputMode] = useState<'url' | 'manual'>('url')
   const [url, setUrl] = useState('')
+  const pasteHandledRef = useRef(false)
   const [jobData, setJobData] = useState<Partial<JobInput>>({
     title: '',
     company: '',
@@ -48,6 +151,32 @@ export function JobInput() {
   const [showPreview, setShowPreview] = useState(false)
   const [saving, setSaving] = useState(false)
   const [userContext, setUserContext] = useState('')
+  const [pasteText, setPasteText] = useState('')
+
+  const analyzePasteText = (raw?: string) => {
+    const text = (raw ?? pasteText).trim()
+    if (text.length < 10) {
+      toast.error('Paste a job posting first')
+      return
+    }
+    const p = parseManualPosting(text)
+    const filled: string[] = []
+    const next = { ...jobData }
+    if (p.title) { next.title = p.title; filled.push('title') }
+    if (p.company) { next.company = p.company; filled.push('company') }
+    if (p.location) { next.location = p.location; filled.push('location') }
+    if (p.url) { next.application_url = p.url; filled.push('application URL') }
+    if (p.source !== 'Manual') { next.source = p.source; filled.push('source') }
+    next.description = text
+    filled.push('description')
+    if (p.requirements.length) {
+      next.requirements = p.requirements.join('\n')
+      filled.push(`requirements (${p.requirements.length})`)
+    }
+    setJobData(next)
+    if (filled.length) toast.success(`Auto-filled: ${filled.join(', ')}`)
+    else toast.error('No title/company found in pasted text — fill the fields manually')
+  }
 
   const handleFetch = async () => {
     if (!url.trim()) {
@@ -57,7 +186,7 @@ export function JobInput() {
 
     setFetching(true)
     try {
-      const cleanUrl = url.trim().match(/https?:\/\/[^\s]+/)?.[0] || url.trim()
+      const cleanUrl = normalizePastedUrl(url.trim())
       const response = await api.fetchJob(cleanUrl)
       if (response?.fetch_error) {
         toast.error(`Fetch failed: ${response.fetch_error} — switched to manual entry`)
@@ -137,7 +266,8 @@ export function JobInput() {
     const urlRegex = /https?:\/\/[^\s]+/
     const match = text.match(urlRegex)
     if (match) {
-      setUrl(match[0])
+      pasteHandledRef.current = true
+      setUrl(normalizePastedUrl(match[0]))
     }
   }
 
@@ -186,7 +316,10 @@ export function JobInput() {
                 <input
                   type="url"
                   value={url}
-                  onChange={(e) => { const m = e.target.value.match(/https?:\/\/[^\s]+/); setUrl(m ? m[0] : e.target.value) }}
+                  onChange={(e) => {
+                    if (pasteHandledRef.current) { pasteHandledRef.current = false; return }
+                    setUrl(normalizePastedUrl(e.target.value))
+                  }}
                   onPaste={handleUrlPaste}
                   className="input pr-12"
                   placeholder="Paste job URL here (LinkedIn, Indeed, Welcome to the Jungle, etc.)"
@@ -257,6 +390,36 @@ export function JobInput() {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Paste-to-auto-fill */}
+            <div className="p-4 rounded-lg border-2 border-dashed border-primary-200 space-y-3">
+              <label className="label flex items-center gap-2" style={{ marginBottom: 0 }}>
+                <Sparkles className="w-4 h-4 text-primary-600" />
+                Paste everything here — auto-fill all columns
+              </label>
+              <textarea
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                onPaste={(e) => {
+                  const t = e.clipboardData.getData('text')
+                  if (t.trim().length >= 10) setTimeout(() => analyzePasteText(t), 0)
+                }}
+                rows={6}
+                placeholder="Paste the full job posting or email here (Ctrl+V)… Title, Company, Location, Application URL, Description and Requirements are filled automatically."
+                className="input resize-y font-mono text-sm"
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => analyzePasteText()}
+                  disabled={pasteText.trim().length < 10}
+                  className="btn-secondary text-sm disabled:opacity-50"
+                >
+                  <Sparkles className="w-4 h-4 mr-2" />
+                  Auto-fill columns
+                </button>
+                <span className="text-xs text-gray-500">Fills every field below from your pasted text. Everything stays editable before saving.</span>
+              </div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="label">Job Title *</label>

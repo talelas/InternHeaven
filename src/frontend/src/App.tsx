@@ -11,6 +11,7 @@ import { Tracker } from '@/pages/Tracker'
 import { Settings } from '@/pages/Settings'
 import { JobSearch } from '@/pages/JobSearch'
 import { QuickApply } from '@/pages/QuickApply'
+import { LatexPdf } from '@/pages/LatexPdf'
 import { Layout } from '@/components/Layout'
 
 function App() {
@@ -26,6 +27,7 @@ function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/search" element={<JobSearch />} />
           <Route path="/quick-apply" element={<QuickApply />} />
+          <Route path="/latex" element={<LatexPdf />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

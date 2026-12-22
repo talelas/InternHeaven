@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# CV Pipeline v1.0.0 — single-image web app (FastAPI serves API + built frontend)
+# CV Pipeline v1.1.0 — single-image web app (FastAPI serves API + built frontend)
 
 # ---------------------------------------------------------------- frontend build
 FROM node:22-alpine AS frontend
@@ -38,6 +38,15 @@ RUN apt-get update \
  && rm -rf /tmp/typst.tar.xz /tmp/typst-x86_64-unknown-linux-musl \
  && typst --version \
  && rm -rf /var/lib/apt/lists/*
+
+# Tectonic (LaTeX -> PDF for the /latex page)
+ARG TECTONIC_VERSION=0.17.0
+RUN curl -fsSL "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic@${TECTONIC_VERSION}/tectonic-${TECTONIC_VERSION}-x86_64-unknown-linux-musl.tar.gz" -o /tmp/tectonic.tar.gz \
+ && tar -xzf /tmp/tectonic.tar.gz -C /tmp \
+ && cp /tmp/tectonic /usr/local/bin/tectonic \
+ && chmod +x /usr/local/bin/tectonic \
+ && rm -rf /tmp/tectonic.tar.gz \
+ && tectonic --version
 
 # Python deps + Playwright Chromium (with OS libraries)
 COPY python/requirements.txt ./python/requirements.txt

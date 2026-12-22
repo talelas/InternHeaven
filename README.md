@@ -1,4 +1,4 @@
-# CV Pipeline — v1.0.0
+# CV Pipeline — v1.1.0
 
 Internship application automation as a **web app**: FastAPI backend + React frontend in a single Docker image.
 
@@ -13,7 +13,7 @@ docker compose up --build
 # open http://localhost:8000
 ```
 
-Data persists in `./data/` (`tracker.xlsx`, `output/` PDFs + uploads, `jobs/`, `reference/`). The image is published as `cv-pipeline:1.0.0` with a healthcheck on `/api/health` → `{"status":"ok","version":"1.0.0"}`.
+Data persists in `./data/` (`tracker.xlsx`, `output/` PDFs + uploads, `jobs/`, `reference/`). The image is published as `cv-pipeline:1.1.0` with a healthcheck on `/api/health` → `{"status":"ok","version":"1.1.0"}`.
 
 ### Local development (Windows)
 
@@ -68,11 +68,11 @@ The former Tauri desktop shell (`src-tauri/`) is legacy and intentionally exclud
 
 ```bash
 git init -b main
-git add -A && git commit -m "v1.0.0"
+git add -A && git commit -m "v1.1.0"
 # create an empty repo on GitHub, then:
 git remote add origin <your-repo-url>
 git push -u origin main
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 ## Notes

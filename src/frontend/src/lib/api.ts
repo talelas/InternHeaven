@@ -49,6 +49,8 @@ export const api = {
 
   tailorCv: (request: unknown) => post<any>('/api/tailor_cv', { request }),
 
+  askOpencode: (request: unknown) => post<any>('/api/ask_opencode', { request }),
+
   // Returns the download URL of the generated PDF.
   generatePdf: async (args: {
     cv_data: string
@@ -58,6 +60,18 @@ export const api = {
     const result = await post<{ url: string }>('/api/generate_pdf', args)
     return result.url
   },
+
+  // Returns the download URL of the generated cover-letter PDF.
+  generateCoverLetterPdf: async (coverLetter: string): Promise<string> => {
+    const result = await post<{ url: string }>('/api/generate_cover_letter', { cover_letter: coverLetter })
+    return result.url
+  },
+
+  compileLatex: (latex: string, filename = '') =>
+    post<{ url: string; filename: string }>('/api/compile_latex', { latex, filename }),
+
+  findEmail: (name: string, company = '') =>
+    post<any>('/api/find_email', { name, company }),
 
   sendEmail: (request: unknown) => post<any>('/api/send_email', { request }),
 

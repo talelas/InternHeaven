@@ -6,6 +6,7 @@ import {
   Link2,
   Search,
   Send,
+  Code,
   FileText,
   ClipboardList,
   Settings,
@@ -27,6 +28,7 @@ const navigation = [
   { name: 'Dashboard', href: '/', icon: LayoutDashboard, badge: null },
   { name: 'Search Jobs', href: '/search', icon: Search, badge: null },
   { name: 'Quick Apply', href: '/quick-apply', icon: Send, badge: null },
+  { name: 'LaTeX to PDF', href: '/latex', icon: Code, badge: null },
   { name: 'Add Job', href: '/job-input', icon: Link2, badge: null },
   { name: 'Applications', href: '/tracker', icon: ClipboardList, badge: null },
   { name: 'Settings', href: '/settings', icon: SettingsIcon, badge: null },
@@ -73,12 +75,12 @@ export function Sidebar({ onToggle, collapsed }: SidebarProps) {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0014 7H7a2 2 0 01-2-2V5a2 2 0 012-2h10a2 2 0 012 2v12a2 2 0 01-2 2h-5.5" />
             </svg>
           </div>
-          <span className={`font-semibold text-gray-900 text-lg ${collapsed ? 'hidden lg:hidden' : ''}`}>CV Pipeline</span>
+          <span className={`font-semibold text-gray-900 text-lg ${collapsed ? 'md:hidden' : ''}`}>CV Pipeline</span>
         </Link>
         {onToggle && (
           <button
             onClick={onToggle}
-            className="hidden lg:flex p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 flex-shrink-0"
+            className="hidden md:flex p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 flex-shrink-0"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
@@ -98,14 +100,14 @@ export function Sidebar({ onToggle, collapsed }: SidebarProps) {
               key={item.name}
               to={item.href}
               title={item.name}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${collapsed ? 'lg:justify-center lg:px-2' : ''}
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${collapsed ? 'md:justify-center md:px-2' : ''}
                 ${isActive
                   ? 'bg-primary-50 text-primary-700 font-medium'
                   : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
               aria-current={isActive ? 'page' : undefined}
             >
               <item.icon className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-              <span className={`font-medium ${collapsed ? 'hidden lg:hidden' : ''}`}>{item.name}</span>
+              <span className={`font-medium ${collapsed ? 'md:hidden' : ''}`}>{item.name}</span>
               {item.badge && (
                 <span className="ml-auto px-2 py-0.5 text-xs font-medium bg-primary-100 text-primary-700 rounded-full">
                   {item.badge}
@@ -117,7 +119,7 @@ export function Sidebar({ onToggle, collapsed }: SidebarProps) {
       </nav>
 
       {/* Bottom section: live weekly progress (hidden in collapsed rail on desktop) */}
-      <div className={`p-4 border-t border-gray-200 ${collapsed ? 'lg:hidden' : ''}`}>
+      <div className={`p-4 border-t border-gray-200 ${collapsed ? 'md:hidden' : ''}`}>
         <div className="p-3 rounded-lg bg-primary-50 border border-primary-200">
           <div className="flex items-center gap-2">
             <div className="w-6 h-6 rounded-lg bg-primary-600 flex items-center justify-center">

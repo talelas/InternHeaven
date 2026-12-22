@@ -10,8 +10,12 @@ from typing import Dict, Any, Optional
 from dataclasses import asdict
 
 
-def generate_pdf(cv_data: Dict[str, Any], cover_letter: Optional[str], output_path: str) -> str:
-    """Generate PDF from CV data using Typst."""
+# Legacy generator retained for reference only -- NOT used. It used to shadow
+# the canonical generate_pdf() below (both were named generate_pdf, so the
+# later definition silently won). The public generate_pdf() at the bottom of
+# this file, backed by _generate_typst_source_simple, is the only live entry.
+def _generate_pdf_legacy(cv_data: Dict[str, Any], cover_letter: Optional[str], output_path: str) -> str:
+    """Legacy PDF generator (superseded; do not call)."""
     
     # Generate Typst source
     typst_source = _generate_typst_source(cv_data)
@@ -46,7 +50,7 @@ def generate_pdf(cv_data: Dict[str, Any], cover_letter: Optional[str], output_pa
 
 
 def _generate_typst_source(cv: Dict[str, Any]) -> str:
-    """Generate Typst source for CV."""
+    """Legacy Typst source generator (unused; only called by _generate_pdf_legacy)."""
     
     personal = cv.get("personal_info", {})
     summary = cv.get("summary", "")
@@ -268,7 +272,44 @@ def _linkify(label: str, url: str) -> str:
     return f'#link("{target}")[{_typ_escape(label)}]'
 
 
-def _generate_typst_source_simple(cv: Dict[str, Any]) -> str:
+def _clean_authors(authors) -> str:
+    """Join authors, dropping '...'/'…' placeholders. A placeholder means the
+    list was truncated in the source data, so render it as 'et al.' instead of
+    a literal ellipsis (e.g. 'Talel Laarif, …' -> 'Talel Laarif et al.')."""
+    cleaned: list[str] = []
+    truncated = False
+    for a in authors or []:
+        s = str(a).strip().strip(",").strip()
+        if s in {"...", "…", "..", "et al", "et al.", "etc", "etc."}:
+            truncated = True
+            continue
+        if s:
+            cleaned.append(s)
+    if not cleaned:
+        return ""
+    joined = ", ".join(cleaned)
+    return joined + " et al." if truncated else joined
+
+
+def _publication_meta(pub: Dict[str, Any]) -> tuple[str, str]:
+    """Return (right-aligned date, italic subtitle) for a publication.
+
+    Venue goes in the subtitle with the authors; only the date is shown
+    right-aligned. A bare year already present in the venue (e.g. date
+    '2026' vs venue 'ICCAD 2026') is dropped so it is not repeated/smushing
+    venue+date on one line ('ICCAD 2026 2026-03'). A fuller date such as
+    '2026-03' is kept since it adds the month."""
+    venue = str(pub.get("venue", "") or "").strip()
+    date = str(pub.get("date", "") or "").strip()
+    authors = _clean_authors(pub.get("authors") or [])
+    right = date
+    if date and venue and len(date) == 4 and date.isdigit() and date in venue:
+        right = ""
+    subtitle = " -- ".join(p for p in [venue, authors] if p)
+    return right, subtitle
+
+
+def _generate_typst_source_simple(cv: Dict[str, Any], cover_letter: Optional[str] = None) -> str:
     """One-page Typst CV matching the LaTeX format (9pt, navy, tight margins)."""
 
     personal = cv.get("personal_info", {}) or {}
@@ -323,8 +364,7 @@ def _generate_typst_source_simple(cv: Dict[str, Any]) -> str:
     # --- Research experience: publications first, then projects ---
     research_body = ""
     for pub in cv.get("publications") or []:
-        right = " ".join(p for p in [str(pub.get("venue", "")).strip(), str(pub.get("date", "")).strip()] if p)
-        subtitle = ", ".join(pub.get("authors") or [])
+        right, subtitle = _publication_meta(pub)
         bullets = list(pub.get("highlights") or [])
         if not bullets and pub.get("description"):
             bullets = [pub["description"]]
@@ -387,6 +427,18 @@ def _generate_typst_source_simple(cv: Dict[str, Any]) -> str:
         title = "AWARDS AND LANGUAGES" if awards else "LANGUAGES"
         out.append(_typ_section(title, "\n\n".join(parts)))
 
+    # --- Cover letter (separate page, only when supplied) ---
+    letter = cover_letter if cover_letter is not None else cv.get("cover_letter")
+    if isinstance(letter, str) and letter.strip():
+        letter_body = ""
+        for para in letter.strip().split("\n\n"):
+            p = para.strip()
+            if p:
+                letter_body += _typ_escape(p.replace("\n", " ")) + "\n\n#v(6pt)\n"
+        if letter_body.strip():
+            out.append("#pagebreak()\n")
+            out.append(_typ_section("COVER LETTER", letter_body.rstrip()))
+
     return "".join(out)
 
 
@@ -394,7 +446,7 @@ def generate_pdf(cv_data: Dict[str, Any], cover_letter: Optional[str], output_pa
     """Generate PDF from CV data using Typst."""
     
     # Generate Typst source
-    typst_source = _generate_typst_source_simple(cv_data)
+    typst_source = _generate_typst_source_simple(cv_data, cover_letter)
     
     # Write to temp file
     with tempfile.NamedTemporaryFile(mode='w', suffix='.typ', delete=False, encoding='utf-8') as f:
@@ -428,56 +480,33 @@ def generate_pdf(cv_data: Dict[str, Any], cover_letter: Optional[str], output_pa
 def generate_cover_letter_pdf(cover_letter: str, output_path: str) -> str:
     """Generate cover letter PDF."""
     
-    typst_source = f"""#set page(margin: 2.5cm)
-#set text(font: "Inter", size: 11pt, line-height: 1.5)
+    paragraphs = [p.strip() for p in (cover_letter or "").split("\n\n") if p.strip()]
+    if not paragraphs:
+        raise Exception("Cover letter text is empty")
+    body_parts = []
+    for para in paragraphs:
+        lines = [_typ_escape(l.strip()) for l in para.splitlines() if l.strip()]
+        body_parts.append(" \\\n".join(lines))
+    body_md = "\n\n".join(body_parts)
 
-#let header = {{
-  align(left)[
-    Talel Laarif \\\\
-    talellaarif50\@gmail.com | +216 93 810 188 \\\\
-    Tunis, Tunisia | linkedin.com/in/laarif-talel | github.com/talelas
-  ]
-  #v(4pt)
-  #line(length: 100%, stroke: 0.5pt)
-  #v(12pt)
-}}
+    typst_source = """#set page(margin: 2.5cm)
+#set text(font: ("Latin Modern Roman", "Libertinus Serif"), size: 11pt)
+#set par(justify: true, leading: 0.8em, spacing: 6pt)
 
-#show heading: it => [
-  #set text(size: 14pt, weight: 700)
-  #set par(spacing: 4pt)
-  it
-]
-
-#show link: it => {{
-  set text(fill: rgb("#2563eb"))
-  it
-}}
-
-{{
-  Talel Laarif \\
-  talellaarif50\@gmail.com | +216 93 810 188 \\
+#align(left)[
+  Talel Laarif \
+  talellaarif50\@gmail.com | +216 93 810 188 \
   Tunis, Tunisia | linkedin.com/in/laarif-talel | github.com/talelas
-}}
+]
+#v(4pt)
+#line(length: 100%, stroke: 0.5pt)
+#v(12pt)
+
+#align(right)[#datetime.today().display("[day]/[month]/[year]")]
 
 #v(12pt)
 
-#align(right)[{{datetime.today().strftime('%B %d, %Y')}}]
-
-#v(12pt)
-
-Hiring Team,
-
-I am writing to express my strong interest in the position at your company. As a Software Engineering student at INSAT (Top 3% Year 1, Top 9% Year 2) with a track record of turning research into production systems, I am excited about the opportunity to contribute to your engineering team.
-
-My background combines AI/ML research, embedded systems, and telecom optimization - exactly the intersection needed for modern infrastructure challenges. At Orange Tunisie, I led the Smart CapEx project (Orange Summer Challenge 2026 - 1st Prize National), building a multi-objective RAN investment optimizer that processes 100M+ hourly radio records and recommends optimal 4G/5G investments. My research at INSAT on the SISP protocol (Satellite Inter-Service Protocol) resulted in a C++ CubeSat constellation protocol with 94.3% RMSE improvement and 273/273 tests passing.
-
-I would welcome the opportunity to discuss how my background in optimization (Gurobi, HiGHS), ML (PyTorch, RAG), and embedded systems (STM32, FreeRTOS) can contribute to your challenges. Thank you for your consideration.
-
-Best regards,
-Talel Laarif
-+216 93 810 188 | talellaarif50\@gmail.com
-linkedin.com/in/laarif-talel | github.com/talelas
-"""
+""" + body_md + "\n"
 
     with tempfile.NamedTemporaryFile(mode='w', suffix='.typ', delete=False, encoding='utf-8') as f:
         f.write(typst_source)

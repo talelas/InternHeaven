@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertCircle, Building2, CheckCircle, FileText, Loader2, Mail, MapPin, Send, Sparkles } from 'lucide-react'
+import { AlertCircle, Building2, CheckCircle, FileText, Loader2, Mail, MapPin, Search, Send, Sparkles } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import { api } from '@/lib/api'
 import { notify } from '@/lib/notify'
@@ -26,18 +26,24 @@ function cleanUrlToken(u: string): string {
   return s
 }
 
-function buildTemplate(roleVal: string, companyVal: string): string {
+function buildTemplate(roleVal: string, companyVal: string, nameVal = ''): string {
+  const role = roleVal.trim() || 'internship'
+  const company = companyVal.trim() || 'your company'
+  const greeting = nameVal.trim() ? `Dear ${nameVal.trim()},` : 'Dear Hiring Team,'
   return (
-    `Dear Hiring Team,\n\n` +
-    `I am writing to express my strong interest in the ${roleVal.trim() || 'internship'} opportunity at ${companyVal.trim() || 'your company'}. ` +
-    `As a Software Engineering student at INSAT (currently in Year 3 of 5, top 3% in Year 1 and top 9% in Year 2), with research and project experience in mathematical optimisation, machine learning and embedded systems, I believe I can contribute to your team.\n\n` +
-    `I would welcome the opportunity to discuss how my background fits your needs. Thank you for your consideration.\n\n` +
-    `Best regards,\nTalel Laarif`
+    `${greeting}\n\n` +
+    `I am writing to express my strong interest in the ${role} opportunity at ${company}. ` +
+    `As a Software Engineering student at INSAT (currently in Year 3 of 5, ranked top 3% in Year 1 and top 9% in Year 2), I combine mathematical optimisation, machine learning and embedded systems with experience taking research ideas through to working systems.\n\n` +
+    `Most relevantly, I led the Smart CapEx project at Orange Tunisie (Orange Summer Challenge 2026, national first prize), building a multi-objective optimizer for 4G/5G investment decisions over 100M+ hourly radio records. My research at INSAT includes the SISP inter-satellite protocol in C++ (273/273 tests passing, 94.3% RMSE reduction) and a first-author IEEE paper on hybrid AI-hardware fault prevention for CubeSats, presented at ICCSIC 2026.\n\n` +
+    `What draws me to ${company} is the opportunity to apply this background — Python, TypeScript, PyTorch, optimisation (Gurobi/MILP) and embedded systems — to your team's challenges. I would welcome the chance to discuss how my experience fits your needs.\n\n` +
+    `Thank you for your consideration.\n\n` +
+    `Best regards,\nTalel Laarif\n+216 93 810 188 | talellaarif50@gmail.com\nlinkedin.com/in/laarif-talel | github.com/talelas`
   )
 }
 
 interface ParsedPosting {
   email: string
+  name: string
   company: string
   role: string
   location: string
@@ -101,7 +107,15 @@ function parsePosting(raw: string): ParsedPosting {
     if (best) location = best
   }
 
-  return { email, company, role, location, url }
+  let name = ''
+  const dearM = text.match(/Dear\s+(?:Professor|Prof\.|Dr\.|Mr\.|Mrs\.|Ms\.|Mme|M\.)\s+([A-ZÀ-Ÿ][^\n,]{1,50})/)
+  if (dearM) name = dearM[1].trim().replace(/\.$/, '')
+  if (!name) {
+    const toM = text.match(/(?:^|\n)\s*(?:To|À)\s*:\s*([A-ZÀ-Ÿ][^\n<]{1,50}?)\s*</)
+    if (toM) name = toM[1].trim()
+  }
+
+  return { email, name, company, role, location, url }
 }
 
 export function QuickApply() {
@@ -129,10 +143,39 @@ export function QuickApply() {
   }, [])
 
   const insertTemplate = () => {
-    setMessage(buildTemplate(role, company))
+    const tpl = buildTemplate(role, company, recipientName)
+    autoMessageRef.current = tpl
+    setMessage(tpl)
   }
 
   const [pasteText, setPasteText] = useState('')
+  const [recipientName, setRecipientName] = useState('')
+  const [emailCandidates, setEmailCandidates] = useState<{ email: string; source: string; link: string }[]>([])
+  const [findingEmail, setFindingEmail] = useState(false)
+  // Last auto-generated subject/message values: a new paste refreshes these,
+  // while text the user edited manually is preserved.
+  const autoSubjectRef = useRef('')
+  const autoMessageRef = useRef('')
+
+  const handleFindEmail = async () => {
+    if (!recipientName.trim()) {
+      toast.error('Enter the person\'s name first')
+      return
+    }
+    setFindingEmail(true)
+    setEmailCandidates([])
+    try {
+      const res = await api.findEmail(recipientName.trim(), company.trim())
+      const cands = res?.candidates || []
+      setEmailCandidates(cands)
+      if (!cands.length) toast.error('No email found on the web for this name — type it manually')
+      else toast.success(`Found ${cands.length} candidate${cands.length === 1 ? '' : 's'} — click one to use it`)
+    } catch (err: any) {
+      toast.error(err?.message || 'Email search failed')
+    } finally {
+      setFindingEmail(false)
+    }
+  }
 
   const analyzePasteText = (raw?: string) => {
     const text = (raw ?? pasteText).trim()
@@ -143,18 +186,23 @@ export function QuickApply() {
     const p = parsePosting(text)
     const filled: string[] = []
     if (p.email) { setToEmail(p.email); filled.push('email') }
+    if (p.name) { setRecipientName(p.name); filled.push('recipient name') }
     if (p.company) { setCompany(p.company); filled.push('company') }
     if (p.role) { setRole(p.role); filled.push('role') }
     if (p.location) { setLocation(p.location); filled.push('location') }
     if (p.url) { setJobUrl(p.url); filled.push('job URL') }
     const finalRole = p.role || role.trim()
     const finalCompany = p.company || company.trim()
-    if (!subject.trim() && finalRole && finalCompany) {
-      setSubject(`Application for ${finalRole} - ${finalCompany}`)
+    const newSubject = finalRole && finalCompany ? `Application for ${finalRole} - ${finalCompany}` : ''
+    if (newSubject && (!subject.trim() || subject === autoSubjectRef.current)) {
+      setSubject(newSubject)
+      autoSubjectRef.current = newSubject
       filled.push('subject')
     }
-    if (!message.trim() && (finalRole || finalCompany)) {
-      setMessage(buildTemplate(finalRole, finalCompany))
+    if ((finalRole || finalCompany) && (!message.trim() || message === autoMessageRef.current)) {
+      const tpl = buildTemplate(finalRole, finalCompany, p.name || recipientName)
+      setMessage(tpl)
+      autoMessageRef.current = tpl
       filled.push('message template')
     }
     if (filled.length) toast.success(`Auto-filled: ${filled.join(', ')}`)
@@ -164,8 +212,6 @@ export function QuickApply() {
   const canSend =
     !sending &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail.trim()) &&
-    company.trim() !== '' &&
-    role.trim() !== '' &&
     message.trim() !== '' &&
     cvFile !== null
 
@@ -184,6 +230,7 @@ export function QuickApply() {
     form.append('message', message.trim())
     if (subject.trim()) form.append('subject', subject.trim())
     if (location.trim()) form.append('location', location.trim())
+    if (recipientName.trim()) form.append('recipient_name', recipientName.trim())
     if (jobUrl.trim()) form.append('job_url', jobUrl.trim())
     if (cvFile) form.append('cv', cvFile)
     if (coverFile) form.append('cover_letter', coverFile)
@@ -209,7 +256,7 @@ export function QuickApply() {
 
   const resetForm = () => {
     setToEmail(''); setCompany(''); setRole(''); setLocation(''); setJobUrl('')
-    setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText('')
+    setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText(''); autoSubjectRef.current = ''; autoMessageRef.current = ''; setRecipientName(''); setEmailCandidates([])
     if (cvRef.current) cvRef.current.value = ''
     if (coverRef.current) coverRef.current.value = ''
   }
@@ -271,6 +318,53 @@ export function QuickApply() {
 
       <form onSubmit={handleSubmit} className="card p-6 space-y-5">
         {/* Recipient + internship details */}
+        <div>
+          <label className="label">Recipient name <span className="text-gray-400 font-normal">(optional — e.g. Prof. Smith)</span></label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={recipientName}
+              onChange={(e) => setRecipientName(e.target.value)}
+              placeholder="Professor / recruiter name"
+              className="input flex-1"
+            />
+            <button
+              type="button"
+              onClick={handleFindEmail}
+              disabled={findingEmail || !recipientName.trim()}
+              className="btn-secondary whitespace-nowrap disabled:opacity-50"
+            >
+              {findingEmail ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                  Searching…
+                </>
+              ) : (
+                <>
+                  <Search className="w-4 h-4 mr-2" />
+                  Find email
+                </>
+              )}
+            </button>
+          </div>
+          {emailCandidates.length > 0 && (
+            <div className="mt-2 space-y-1.5">
+              <p className="text-xs text-gray-500">Found on the web — click to use:</p>
+              {emailCandidates.map((c) => (
+                <button
+                  key={c.email}
+                  type="button"
+                  onClick={() => setToEmail(c.email)}
+                  className="block w-full text-left text-sm px-3 py-2 rounded-lg border border-gray-200 hover:bg-gray-50"
+                >
+                  <span className="font-medium text-gray-900 break-all">{c.email}</span>
+                  {c.source && <span className="block text-xs text-gray-500 truncate">{c.source}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="label">Email address *</label>
@@ -287,28 +381,26 @@ export function QuickApply() {
             </div>
           </div>
           <div>
-            <label className="label">Company *</label>
+            <label className="label">Company <span className="text-gray-400 font-normal">(optional)</span></label>
             <div className="relative">
               <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
                 type="text"
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
-                placeholder="Company name"
-                className="input pl-10"
-                required
+              placeholder="Company name"
+              className="input pl-10"
               />
             </div>
           </div>
           <div>
-            <label className="label">Role / Internship title *</label>
+            <label className="label">Role / Internship title <span className="text-gray-400 font-normal">(optional)</span></label>
             <input
               type="text"
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="e.g. Software Engineering Intern"
               className="input"
-              required
             />
           </div>
           <div>
@@ -329,7 +421,7 @@ export function QuickApply() {
             <input
               type="url"
               value={jobUrl}
-              onChange={(e) => setJobUrl(e.target.value)}
+              onChange={(e) => { const m = e.target.value.match(/https?:\/\/[^\s]+/); setJobUrl(m ? cleanUrlToken(m[0]) : e.target.value) }}
               placeholder="https://…"
               className="input"
             />

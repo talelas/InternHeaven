@@ -270,14 +270,14 @@ OUTPUT FORMAT (JSON):
       "title": "Hybrid AI-Hardware Decision Framework for CubeSat Fault Prevention",
       "venue": "ICCAD 2026",
       "date": "2026-03",
-      "authors": ["Talel Laarif", "..."],
+      "authors": ["Talel Laarif", "et al."],
       "url": "https://iccad2026.org"
     }},
     {{
       "title": "PV & Wind Energy Forecasting Framework",
       "venue": "ICCAD 2026 (under review)",
       "date": "2026",
-      "authors": ["Talel Laarif", "..."],
+      "authors": ["Talel Laarif", "et al."],
       "url": ""
     }}
   ],
@@ -296,23 +296,20 @@ IMPORTANT:
 - Use ATS-friendly formatting (standard section headers, no tables/graphics)
 - Prioritize relevance to the specific internship
 - Include keywords from job description and company tech stack
+- Never use "..." or "…" as an author placeholder; if the author list is truncated, end it with "et al."
 """
     return prompt
 
 
-def _run_opencode_tailoring(prompt: str) -> Dict[str, Any]:
-    """Run OpenCode to tailor the CV."""
-    
-    # Path to reference log
+def _run_opencode_with_prompt(prompt: str, instruction: str) -> str:
+    """Run OpenCode once with prompt + reference log attached; return stdout text."""
     reference_log = _reference_log_path()
-    
-    # Create a temporary file with the prompt
+
     with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False, encoding='utf-8') as f:
         f.write(prompt)
         prompt_file = f.name
-    
+
     try:
-        # Run OpenCode with the prompt and reference log
         # Resolve the real opencode.exe: a bare "opencode" fails on Windows
         # because CreateProcess cannot run the npm .cmd/.ps1 shims (WinError 2).
         import shutil
@@ -327,11 +324,11 @@ def _run_opencode_tailoring(prompt: str) -> Dict[str, Any]:
         cmd = [
             exe,
             "run",
-            "Follow the instructions in the attached prompt file exactly and output only the JSON object.",
+            instruction,
             "--file", reference_log,
             "--file", prompt_file
         ]
-        
+
         result = subprocess.run(
             cmd,
             capture_output=True,
@@ -339,31 +336,34 @@ def _run_opencode_tailoring(prompt: str) -> Dict[str, Any]:
             encoding="utf-8",
             errors="replace",
             timeout=300,
-            cwd=r"C:\Users\HP\Downloads\cv things\Nouveau dossier"
+            cwd=str(Path(reference_log).parent)
         )
-        
+
         if result.returncode != 0:
             raise Exception(f"OpenCode failed: {result.stderr}")
-        
-        # Parse the JSON output
-        output = result.stdout.strip()
-        # Extract JSON from output (might have extra text)
-        start = output.find('{')
-        end = output.rfind('}') + 1
-        if start >= 0 and end > start:
-            json_str = output[start:end]
-            return json.loads(json_str)
-        else:
-            raise Exception("No valid JSON in OpenCode output")
-            
-    except Exception as e:
-        raise Exception(f"OpenCode tailoring failed: {e}")
+        return result.stdout.strip()
     finally:
-        # Clean up temp file
         try:
             os.unlink(prompt_file)
         except:
             pass
+
+
+def _run_opencode_tailoring(prompt: str) -> Dict[str, Any]:
+    """Run OpenCode to tailor the CV."""
+    try:
+        output = _run_opencode_with_prompt(
+            prompt,
+            "Follow the instructions in the attached prompt file exactly and output only the JSON object.",
+        )
+    except Exception as e:
+        raise Exception(f"OpenCode tailoring failed: {e}")
+    # Extract JSON from output (might have extra text)
+    start = output.find('{')
+    end = output.rfind('}') + 1
+    if start >= 0 and end > start:
+        return json.loads(output[start:end])
+    raise Exception("No valid JSON in OpenCode output")
 
 
 def _fallback_tailoring(request: Dict[str, Any]) -> Dict[str, Any]:
@@ -492,14 +492,14 @@ def _fallback_tailoring(request: Dict[str, Any]) -> Dict[str, Any]:
                 "title": "Hybrid AI-Hardware Decision Framework for CubeSat Fault Prevention",
                 "venue": "ICCAD 2026",
                 "date": "2026-03",
-                "authors": ["Talel Laarif", "..."],
+                "authors": ["Talel Laarif", "et al."],
                 "url": "https://iccad2026.org"
             },
             {
                 "title": "PV & Wind Energy Forecasting Framework",
                 "venue": "ICCAD 2026 (under review)",
                 "date": "2026",
-                "authors": ["Talel Laarif", "..."],
+                "authors": ["Talel Laarif", "et al."],
                 "url": ""
             },
             {
@@ -568,6 +568,78 @@ def tailor_cv(request: Dict[str, Any]) -> Dict[str, Any]:
         except Exception:
             pass
     return result
+
+
+def _fallback_answer(request: Dict[str, Any]) -> str:
+    """Template answer from built-in profile data (OpenCode unavailable)."""
+    job = request.get("job") or {}
+    company = job.get("company") or "your company"
+    role = job.get("title") or "this internship"
+    data = _fallback_tailoring(request)
+
+    lines = [
+        f"I am Talel Laarif, a Software Engineering student at INSAT (currently in Year 3 of 5, "
+        f"top 3% in Year 1 and top 9% in Year 2). For the {role} opportunity at {company}, "
+        f"I would define myself through three strengths:"
+    ]
+    points = []
+    for e in (data.get("experience") or [])[:2]:
+        desc = (e.get("description") or [""])[0]
+        points.append(f"{e.get('title', '')} at {e.get('company', '')} — {desc}")
+    for p in (data.get("projects") or [])[:2]:
+        hl = (p.get("highlights") or [p.get("description", "")])[0]
+        points.append(f"{p.get('name', '')} — {hl}")
+    for i, pt in enumerate(points[:3], 1):
+        lines.append(f"{i}. {pt}")
+    skills = data.get("skills") or []
+    if skills:
+        lines.append("Technically, my stack spans " + "; ".join(
+            f"{s.get('category', '')}: {', '.join(s.get('skills', []))}" for s in skills[:3]) + ".")
+    lines.append(f"I would welcome the opportunity to bring this background to {company}. Thank you for your consideration.")
+    return "\n".join(lines)
+
+
+def answer_question(request: Dict[str, Any]) -> Dict[str, Any]:
+    """Answer a free-form question about Talel for a specific job (OpenCode)."""
+    question = (request.get("question") or "").strip()
+    if not question:
+        return {"success": False, "error": "Question is required", "answer": "", "source": "fallback"}
+    job = request.get("job") or {}
+    research = request.get("research") or {}
+    reqs = job.get("requirements") or []
+    if isinstance(reqs, str):
+        reqs = [reqs]
+    prompt = f"""You are Talel Laarif answering a question for a specific internship application. Write the answer in the first person, as Talel, tailored to this exact job. Use only facts from the attached reference log (PROJECT_REFERENCE_LOG.md) - never invent employers, dates, metrics or roles. Be concise (about 120-220 words unless the question needs a list). Output ONLY the answer text: no JSON, no preamble, no headings unless the question asks for a list.
+
+JOB:
+- Title: {job.get('title', '')}
+- Company: {job.get('company', '')}
+- Location: {job.get('location', '')}
+- Description: {(job.get('description') or '')[:2000]}
+- Requirements: {', '.join(str(r) for r in reqs)}
+
+COMPANY RESEARCH:
+- Summary: {(research.get('summary') or '')[:1500]}
+- Tech stack: {', '.join(research.get('tech_stack', []) or [])}
+
+USER CONTEXT:
+{request.get('user_context', '') or 'No additional context provided.'}
+
+QUESTION:
+{question}
+"""
+    try:
+        out = _run_opencode_with_prompt(
+            prompt,
+            "Follow the instructions in the attached prompt file exactly and output only the answer text.",
+        )
+        cleaned = "\n".join(l for l in out.splitlines() if not l.strip().startswith(">")).strip()
+        if cleaned:
+            return {"success": True, "answer": cleaned, "source": "opencode"}
+        raise Exception("Empty OpenCode output")
+    except Exception as e:
+        print(f"OpenCode QA failed, using fallback: {e}")
+        return {"success": True, "answer": _fallback_answer(request), "source": "fallback"}
 
 
 if __name__ == "__main__":

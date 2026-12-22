@@ -547,6 +547,18 @@ export function CVPreview() {
               </div>
               <div className="p-4 border-t border-gray-200 flex justify-end gap-2">
                 <button className="btn-secondary" onClick={() => setShowCoverLetter(false)}>Close</button>
+                <button className="btn-secondary" onClick={async () => {
+                  try {
+                    const url = await api.generateCoverLetterPdf(cv.cover_letter!)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `Cover_Letter_${new Date().toISOString().split('T')[0]}.pdf`
+                    a.click()
+                    toast.success('Cover letter PDF downloaded!')
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Failed to generate cover letter PDF')
+                  }
+                }}>Download PDF</button>
                 <button className="btn-primary" onClick={() => navigator.clipboard.writeText(cv.cover_letter!)}>Copy</button>
               </div>
             </div>

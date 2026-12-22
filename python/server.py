@@ -54,7 +54,7 @@ try:
 except Exception:
     pass
 
-app = FastAPI(title="CV Pipeline", version="1.0.0")
+app = FastAPI(title="CV Pipeline", version="1.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -104,7 +104,7 @@ def _config_dict() -> Dict[str, Any]:
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "version": "1.0.0"}
+    return {"status": "ok", "version": "1.1.0"}
 
 
 @app.get("/api/config")
@@ -296,6 +296,15 @@ def tailor_endpoint(req: TailorRequest) -> Dict[str, Any]:
     return tailor.tailor_cv(req.request)
 
 
+class AskRequest(BaseModel):
+    request: Dict[str, Any]
+
+
+@app.post("/api/ask_opencode")
+def ask_opencode_endpoint(req: AskRequest) -> Dict[str, Any]:
+    return tailor.answer_question(req.request)
+
+
 # ------------------------------------------------------------------ PDF output
 class GeneratePdfRequest(BaseModel):
     cv_data: Any  # frontend sends a JSON string; accept object too
@@ -323,6 +332,80 @@ def generate_pdf_endpoint(req: GeneratePdfRequest) -> Dict[str, Any]:
     path = generator.generate_pdf(cv_data, req.cover_letter, str(out_path))
     windows_toast("PDF ready", filename)
     return {"path": path, "filename": filename, "url": f"/api/files/{filename}"}
+
+
+class GenerateCoverLetterRequest(BaseModel):
+    cover_letter: str
+    output_path: str = ""
+
+
+@app.post("/api/generate_cover_letter")
+def generate_cover_letter_endpoint(req: GenerateCoverLetterRequest) -> Dict[str, Any]:
+    letter = (req.cover_letter or "").strip()
+    if not letter:
+        raise HTTPException(status_code=400, detail="Cover letter text is empty")
+    output_dir = Path(config_module.get_config().output_dir_path)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    filename = Path(req.output_path).name or f"Cover_Letter_{date.today().isoformat()}.pdf"
+    if not filename.lower().endswith(".pdf"):
+        filename += ".pdf"
+    out_path = output_dir / filename
+    try:
+        path = generator.generate_cover_letter_pdf(letter, str(out_path))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Cover letter PDF generation failed: {e}")
+    windows_toast("Cover letter PDF ready", filename)
+    return {"path": path, "filename": filename, "url": f"/api/files/{filename}"}
+
+
+class CompileLatexRequest(BaseModel):
+    latex: str
+    filename: str = ""
+
+
+@app.post("/api/compile_latex")
+def compile_latex_endpoint(req: CompileLatexRequest) -> Dict[str, Any]:
+    latex = req.latex or ""
+    if not latex.strip():
+        raise HTTPException(status_code=400, detail="LaTeX code is empty")
+    if len(latex) > 200_000:
+        raise HTTPException(status_code=400, detail="LaTeX code is too large (max 200 KB)")
+
+    import tempfile
+
+    exe = shutil.which("tectonic") or shutil.which("pdflatex")
+    if not exe:
+        raise HTTPException(status_code=502, detail="LaTeX compiler not available (tectonic/pdflatex not found on PATH)")
+
+    output_dir = Path(config_module.get_config().output_dir_path)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(req.filename or "").stem).strip("_") or "Latex"
+    filename = f"{stem}_{datetime.now().strftime('%Y%m%d-%H%M%S')}.pdf"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tex_path = Path(tmp) / "main.tex"
+        tex_path.write_text(latex, encoding="utf-8")
+        is_tectonic = "tectonic" in Path(exe).name.lower()
+        try:
+            if is_tectonic:
+                proc = subprocess.run([exe, "main.tex", "--outdir", tmp], cwd=tmp,
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            else:
+                proc = subprocess.run([exe, "-interaction=nonstopmode", "-output-directory", tmp, "main.tex"],
+                                      cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+                if proc.returncode == 0:
+                    proc = subprocess.run([exe, "-interaction=nonstopmode", "-output-directory", tmp, "main.tex"],
+                                          cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=502, detail="LaTeX compilation timed out after 180s")
+        pdf = Path(tmp) / "main.pdf"
+        if proc.returncode != 0 or not pdf.exists():
+            log = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+            raise HTTPException(status_code=400, detail=f"LaTeX compilation failed:\n{log[-2500:]}")
+        dest = output_dir / filename
+        shutil.copyfile(pdf, dest)
+    windows_toast("LaTeX PDF ready", filename)
+    return {"path": str(dest), "filename": filename, "url": f"/api/files/{filename}"}
 
 
 @app.get("/api/files/{filename}")
@@ -375,8 +458,9 @@ def _validate_and_save_upload(upload: UploadFile, dest_dir: Path, label: str, fa
 @app.post("/api/quick_apply")
 def quick_apply_endpoint(
     to_email: str = Form(...),
-    company: str = Form(...),
-    role: str = Form(...),
+    company: str = Form(""),
+    role: str = Form(""),
+    recipient_name: str = Form(""),
     message: str = Form(...),
     subject: str = Form(""),
     location: str = Form(""),
@@ -389,11 +473,20 @@ def quick_apply_endpoint(
     company = company.strip()
     role = role.strip()
     message = message.strip()
-    subject = subject.strip() or f"Application for {role} - {company}"
+    subject = subject.strip()
+    if not subject:
+        if role and company:
+            subject = f"Application for {role} - {company}"
+        elif role:
+            subject = f"Application for {role}"
+        elif company:
+            subject = f"Application for an internship at {company}"
+        else:
+            subject = "Application"
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to_email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address")
-    if not company or not role or not message:
-        raise HTTPException(status_code=400, detail="Company, role and message are required")
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required")
 
     cfg = config_module.get_config()
     # mailer reads SMTP settings from os.environ at send time; sync the live
@@ -437,6 +530,7 @@ def quick_apply_endpoint(
         "role": role,
         "location": location.strip(),
         "url": job_url.strip(),
+        "contact_name": recipient_name.strip(),
         "contact_email": to_email,
         "cv_path": str(cv_path),
         "cover_letter_path": str(cover_path) if cover_path else "",
@@ -462,6 +556,45 @@ def quick_apply_endpoint(
 
 
 # ------------------------------------------------------------------ self tests
+class FindEmailRequest(BaseModel):
+    name: str
+    company: str = ""
+
+
+@app.post("/api/find_email")
+def find_email_endpoint(req: FindEmailRequest) -> Dict[str, Any]:
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+    company = req.company.strip()
+    queries: List[str] = []
+    if company:
+        queries.append(f'"{name}" {company} email contact')
+    queries.append(f'"{name}" professor university email contact')
+    queries.append(f'"{name}" contact email')
+    candidates: List[Dict[str, Any]] = []
+    seen = set()
+    for q in queries:
+        try:
+            data = _serpapi_get({"engine": "google", "q": q, "num": 10})
+        except HTTPException:
+            continue
+        for r in data.get("organic_results") or []:
+            blob = ((r.get("title") or "") + " " + (r.get("snippet") or ""))
+            for em in re.findall(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", blob, re.I):
+                clean = em.rstrip(".,;:)")
+                low = clean.lower()
+                if low in seen or re.search(r"\.(png|jpe?g|gif|svg|webp)$", clean, re.I):
+                    continue
+                seen.add(low)
+                candidates.append({"email": clean, "source": (r.get("title") or "")[:90], "link": r.get("link") or ""})
+            if len(candidates) >= 8:
+                break
+        if len(candidates) >= 8:
+            break
+    return {"candidates": candidates[:8]}
+
+
 class TestSerpApiRequest(BaseModel):
     api_key: str = ""
 

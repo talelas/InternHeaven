@@ -40,7 +40,7 @@ def _clean_url(url: str) -> str:
 async def _launch_chromium(p):
     """Prefer Edge where available (Windows); fall back to bundled Chromium (Docker/Linux)."""
     try:
-        return await _launch_chromium(p)
+        return await p.chromium.launch(headless=True, channel="msedge")
     except Exception:
         return await p.chromium.launch(headless=True)
 
@@ -180,6 +180,8 @@ def _resolve_company(site_name: str, raw_title: str, first_line: str, url: str) 
     import re
 
     sn = (site_name or "").strip()
+    if sn.lower().endswith(" careers"):
+        sn = sn[: -len(" careers")].strip()
     if sn and sn.lower() not in _GENERIC_SITE_NAMES:
         return sn
     # "Company - Job Title ..." page-title convention (e.g. Lucca job boards).
@@ -193,6 +195,8 @@ def _resolve_company(site_name: str, raw_title: str, first_line: str, url: str) 
         return fl
     host = urlparse(url).netloc.replace("www.", "")
     root = host.split(".")[0] if host else ""
+    if root.lower() == "metacareers":
+        return "Meta"
     if root.lower() in _GENERIC_SITE_NAMES:
         return ""
     return root.capitalize() if root else ""
@@ -247,7 +251,7 @@ def _fetch_via_http(url: str) -> Optional[Dict[str, Any]]:
         "url": url,
         "title": title or "Unknown Title",
         "company": company or "Unknown Company",
-        "location": _extract_location(text[:800]),
+        "location": _extract_location(text[:4000]),
         "description": text[:5000],
         "requirements": [],
         "application_url": url,
@@ -265,7 +269,13 @@ async def _fetch_generic(url: str) -> Dict[str, Any]:
         return _mock_job_data("Generic", url)
 
     async with async_playwright() as p:
-        browser = await _launch_chromium(p)
+        try:
+            browser = await _launch_chromium(p)
+        except Exception as e:
+            http_result = _fetch_via_http(url)
+            if http_result:
+                return http_result
+            return _mock_job_data("Generic", url, str(e))
         context = await browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         )
@@ -281,6 +291,18 @@ async def _fetch_generic(url: str) -> Dict[str, Any]:
                 await page.wait_for_timeout(1500)
                 await page.goto(url, wait_until="domcontentloaded", timeout=45000)
             await page.wait_for_timeout(2500)
+
+            # Expand hidden job details when present (e.g. Meta application
+            # pages hide the description behind a "View job details" toggle).
+            for label in ("View job details", "Job details", "Show details"):
+                try:
+                    btn = page.get_by_text(label, exact=False).first
+                    if await btn.count():
+                        await btn.click(timeout=3000)
+                        await page.wait_for_timeout(1800)
+                        break
+                except Exception:
+                    pass
 
             # Title: og:title, then h1, then <title> before the first " - ".
             title = ""
@@ -323,9 +345,21 @@ async def _fetch_generic(url: str) -> Dict[str, Any]:
             if not body_text:
                 body_text = await page.locator("body").inner_text()
 
+            # Application-form pages (e.g. Meta Careers) expose the real job
+            # text mainly in og:description; prepend it when body looks like a form.
+            if len(body_text) < 800 or "Upload your resume" in body_text[:800] or "First name" in body_text[:800]:
+                try:
+                    el = await page.query_selector("meta[property='og:description']")
+                    if el:
+                        og_desc = (await el.get_attribute("content") or "").strip()
+                        if og_desc and og_desc not in body_text:
+                            body_text = og_desc + "\n\n" + body_text
+                except Exception:
+                    pass
+
             first_line = body_text.splitlines()[0] if body_text.strip() else ""
             company = _resolve_company(site_name, raw_title, first_line, url)
-            location = _extract_location(body_text[:800])
+            location = _extract_location(body_text[:4000])
 
             return {
                 "id": str(uuid.uuid4()),

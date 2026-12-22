@@ -300,13 +300,22 @@ async def _find_contacts(company: str) -> List[Dict]:
             cookie = (config_module.get_config().linkedin_cookie or "").strip()
         except Exception:
             cookie = ""
+    contacts: List[Dict] = []
     if cookie:
         contacts = await _search_linkedin_with_cookie(company, cookie)
-        if contacts:
-            return contacts
 
-    contacts = await _search_contacts_serpapi(company)
-    return contacts
+    # Supplement thin cookie results with company-scoped SerpAPI profiles
+    # (site:linkedin.com/in queries can surface employees outside the
+    # extended network when the strict headline filter keeps very few).
+    if len(contacts) < 3:
+        seen_links = {c.get("linkedin", "") for c in contacts}
+        for c in await _search_contacts_serpapi(company):
+            if c.get("linkedin", "") not in seen_links:
+                contacts.append(c)
+                seen_links.add(c.get("linkedin", ""))
+            if len(contacts) >= 12:
+                break
+    return contacts[:12]
 
 
 async def _launch_chromium(p):
@@ -318,13 +327,34 @@ async def _launch_chromium(p):
 
 
 async def _search_linkedin_with_cookie(company: str, cookie: str) -> List[Dict]:
-    """LinkedIn people search in Edge using the user's li_at session cookie."""
+    """LinkedIn people search in Edge using the user's li_at session cookie.
+
+    Two passes, merged/deduped: (1) network filter restricted to 2nd +
+    3rd/out-of-network people (network=["S","O"]), (2) a general pass that
+    also catches 1st-degree contacts. Each pass scrolls to load more
+    results. Connection degree (1st/2nd/3rd, EN or FR labels) is captured
+    into the role field when visible."""
     contacts: List[Dict] = []
+    found: List[Any] = []  # (contact dict, profile card text) collected pre-filter
     try:
         from playwright.async_api import async_playwright
         import urllib.parse
 
         seen = set()
+        # Quoted company phrase + role terms: restricts results to people whose
+        # profiles actually mention the company (not just any engineer/recruiter
+        # in the extended network, which the loose OR query drifts to).
+        base_q = urllib.parse.quote(f'"{company}" (recruiter OR "hiring manager" OR engineer)')
+        search_urls = [
+            f"https://www.linkedin.com/search/results/people/?keywords={base_q}&origin=SWITCH_SEARCH_VERTICAL&network=%5B%22S%22%2C%22O%22%5D",
+            f"https://www.linkedin.com/search/results/people/?keywords={base_q}&origin=SWITCH_SEARCH_VERTICAL",
+        ]
+        degree_labels = {
+            "1st": "1st connection", "1re": "1st connection",
+            "2nd": "2nd connection", "2e": "2nd connection",
+            "3rd": "3rd connection", "3e": "3rd connection", "3e+": "3rd+ connection",
+        }
+
         async with async_playwright() as p:
             browser = await _launch_chromium(p)
             try:
@@ -335,36 +365,87 @@ async def _search_linkedin_with_cookie(company: str, cookie: str) -> List[Dict]:
                     "domain": ".linkedin.com", "path": "/",
                 }])
                 page = await ctx.new_page()
-                q = urllib.parse.quote(f'{company} recruiter OR "hiring manager" OR engineer')
-                await page.goto(f"https://www.linkedin.com/search/results/people/?keywords={q}",
-                                wait_until="domcontentloaded", timeout=30000)
-                await page.wait_for_timeout(3500)
-                for a in await page.query_selector_all('a[href*="/in/"]'):
-                    href = await a.get_attribute("href") or ""
-                    m = re.search(r"linkedin\.com/in/([\w\-]+)", href)
-                    if not m or m.group(1) in seen:
-                        continue
-                    seen.add(m.group(1))
-                    raw_name = (await a.get_attribute("aria-label")) or (await a.inner_text()) or ""
-                    name = re.sub(r"^View\s+", "", raw_name.strip())
-                    name = re.split(r"\s{2,}|\n|•", name)[0].strip()
-                    name = re.sub(r"('s profile|’s profile).*$", "", name).strip()[:60]
-                    if len(name) < 3:
-                        continue
-                    contacts.append({
-                        "name": name,
-                        "role": "",
-                        "email": "",
-                        "linkedin": "https://www.linkedin.com/in/" + m.group(1),
-                        "source": "LinkedIn (your cookie session)",
-                    })
-                    if len(contacts) >= 8:
+
+                for search_url in search_urls:
+                    if len(found) >= 20:
                         break
+                    try:
+                        await page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                    except Exception:
+                        continue
+                    # Scroll to lazy-load more people results.
+                    for _ in range(3):
+                        await page.wait_for_timeout(1800)
+                        try:
+                            await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        except Exception:
+                            pass
+
+                    for a in await page.query_selector_all('a[href*="/in/"]'):
+                        href = await a.get_attribute("href") or ""
+                        m = re.search(r"linkedin\.com/in/([\w\-]+)", href)
+                        if not m or m.group(1) in seen:
+                            continue
+                        seen.add(m.group(1))
+                        raw_name = (await a.get_attribute("aria-label")) or (await a.inner_text()) or ""
+                        name = re.sub(r"^View\s+", "", raw_name.strip())
+                        name = re.split(r"\s{2,}|\n|•", name)[0].strip()
+                        name = re.sub(r"('s profile|’s profile).*$", "", name).strip()[:60]
+                        if len(name) < 3:
+                            continue
+
+                        # Degree/headline from the result card text.
+                        role = ""
+                        card_text = ""
+                        try:
+                            card_text = await a.evaluate(
+                                "(el) => { let p = el; for (let i = 0; i < 6; i++) { p = p.parentElement; if (!p) break; const t = p.innerText || ''; if (t.length > 60) return t; } return ''; }") or ""
+                        except Exception:
+                            card_text = ""
+                        deg_m = re.search(r"(1st|2nd|3rd|1re|2e|3e\+?)", (raw_name + " " + card_text), re.I)
+                        degree = degree_labels.get(deg_m.group(1).lower(), "") if deg_m else ""
+                        headline = ""
+                        headline_full = ""
+                        for line in (l.strip() for l in card_text.splitlines() if l.strip()):
+                            cand = line
+                            if cand.lower().startswith(name.lower()):
+                                cand = cand[len(name):].strip(" •·:-")
+                            cand = re.sub(r"\b(1st|2nd|3rd|1re|2e|3e\+?)\b", "", cand, flags=re.I).strip(" •·:-")
+                            if len(cand) >= 10:
+                                headline = cand[:70]
+                                headline_full = cand
+                                break
+                        role = " · ".join(x for x in (headline, degree) if x)
+                        found.append(({
+                            "name": name,
+                            "role": role,
+                            "email": "",
+                            "linkedin": "https://www.linkedin.com/in/" + m.group(1),
+                            "source": "LinkedIn (your cookie session)",
+                        }, (name + " " + headline_full)))
+                        if len(found) >= 20:
+                            break
             finally:
                 await browser.close()
     except Exception:
         pass
-    return contacts
+
+    # Relevance filter: keep only people whose profile card actually mentions
+    # the company (full name normalized, else its first significant word).
+    # Fall back to the unfiltered set only when none mention it.
+    def _mentions_company(card_text: str) -> bool:
+        hay = re.sub(r"[^a-z0-9]", "", (card_text or "").lower())
+        full = re.sub(r"[^a-z0-9]", "", company.lower())
+        if full and full in hay:
+            return True
+        words = [w for w in re.split(r"\s+", company.lower()) if len(w) >= 4]
+        core = re.sub(r"[^a-z0-9]", "", words[0]) if words else ""
+        return bool(core and core in hay)
+
+    matched = [c for c, card in found if _mentions_company(card)]
+    # Strict: only company-mentioning profiles. Empty here means the caller
+    # falls through to the SerpAPI site:linkedin.com search (also scoped).
+    return matched[:12]
 
 
 async def _search_contacts_serpapi(company: str) -> List[Dict]:
