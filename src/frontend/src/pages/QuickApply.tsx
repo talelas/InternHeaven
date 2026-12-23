@@ -203,6 +203,7 @@ export function QuickApply() {
   }
 
   const [pasteText, setPasteText] = useState('')
+  const [pasteAttempted, setPasteAttempted] = useState(false)
   const [recipientName, setRecipientName] = useState('')
   const [emailCandidates, setEmailCandidates] = useState<{ email: string; source: string; link: string }[]>([])
   const [findingEmail, setFindingEmail] = useState(false)
@@ -242,6 +243,7 @@ export function QuickApply() {
       toast.error('Paste a job posting or email first')
       return
     }
+    setPasteAttempted(true)
     const p = parsePosting(text)
     const filled: string[] = []
     // Addressing fields: refresh on each paste; clear stale auto-filled
@@ -295,6 +297,16 @@ export function QuickApply() {
     message.trim() !== '' &&
     cvFile !== null
 
+  // Red dot on a field label = not extracted from the paste (or still empty
+  // for required fields) — the user must fill it in manually.
+  const missingDot = (show: boolean) =>
+    show ? (
+      <span
+        className="ml-1.5 inline-block h-2 w-2 rounded-full bg-red-500 align-middle"
+        title="Not extracted — please fill in"
+      />
+    ) : null
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const cvError = validateFile(cvFile, 'CV')
@@ -340,7 +352,7 @@ export function QuickApply() {
 
   const resetForm = () => {
     setToEmail(''); setCcEmails(''); setCompany(''); setRole(''); setLocation(''); setJobUrl('')
-    setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText(''); autoSubjectRef.current = ''; autoMessageRef.current = ''; autoEmailRef.current = ''; autoCcRef.current = ''; setRecipientName(''); setEmailCandidates([])
+    setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText(''); setPasteAttempted(false); autoSubjectRef.current = ''; autoMessageRef.current = ''; autoEmailRef.current = ''; autoCcRef.current = ''; setRecipientName(''); setEmailCandidates([])
     if (cvRef.current) cvRef.current.value = ''
     if (coverRef.current) coverRef.current.value = ''
   }
@@ -403,7 +415,7 @@ export function QuickApply() {
       <form onSubmit={handleSubmit} className="card p-6 space-y-5">
         {/* Recipient + internship details */}
         <div>
-          <label className="label">Recipient name <span className="text-gray-400 font-normal">(optional — e.g. Prof. Smith)</span></label>
+          <label className="label">Recipient name <span className="text-gray-400 font-normal">(optional — e.g. Prof. Smith)</span>{missingDot(pasteAttempted && !recipientName.trim())}</label>
           <div className="flex gap-2">
             <input
               type="text"
@@ -451,7 +463,7 @@ export function QuickApply() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="label">Email address *</label>
+            <label className="label">Email address *{missingDot(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail.trim()))}</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
@@ -465,7 +477,7 @@ export function QuickApply() {
             </div>
           </div>
           <div>
-            <label className="label">Company <span className="text-gray-400 font-normal">(optional)</span></label>
+            <label className="label">Company <span className="text-gray-400 font-normal">(optional)</span>{missingDot(pasteAttempted && !company.trim())}</label>
             <div className="relative">
               <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
@@ -478,7 +490,7 @@ export function QuickApply() {
             </div>
           </div>
           <div>
-            <label className="label">Role / Internship title <span className="text-gray-400 font-normal">(optional)</span></label>
+            <label className="label">Role / Internship title <span className="text-gray-400 font-normal">(optional)</span>{missingDot(pasteAttempted && !role.trim())}</label>
             <input
               type="text"
               value={role}
@@ -488,7 +500,7 @@ export function QuickApply() {
             />
           </div>
           <div>
-            <label className="label">Location</label>
+            <label className="label">Location{missingDot(pasteAttempted && !location.trim())}</label>
             <div className="relative">
               <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
@@ -501,7 +513,7 @@ export function QuickApply() {
             </div>
           </div>
           <div className="md:col-span-2">
-            <label className="label">Job posting URL (optional)</label>
+            <label className="label">Job posting URL (optional){missingDot(pasteAttempted && !jobUrl.trim())}</label>
             <input
               type="url"
               value={jobUrl}
@@ -511,7 +523,7 @@ export function QuickApply() {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="label">Subject (optional — auto-filled if blank)</label>
+            <label className="label">Subject (optional — auto-filled if blank){missingDot(pasteAttempted && !subject.trim())}</label>
             <input
               type="text"
               value={subject}
@@ -521,7 +533,7 @@ export function QuickApply() {
             />
           </div>
           <div className="md:col-span-2">
-            <label className="label">CC <span className="text-gray-400 font-normal">(optional — comma separated, e.g. prof@university.edu, hr@lab.edu)</span></label>
+            <label className="label">CC <span className="text-gray-400 font-normal">(optional — comma separated, e.g. prof@university.edu, hr@lab.edu)</span>{missingDot(pasteAttempted && !ccEmails.trim())}</label>
             <input
               type="text"
               value={ccEmails}
@@ -535,7 +547,7 @@ export function QuickApply() {
         {/* Message */}
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="label" style={{ marginBottom: 0 }}>Message *</label>
+            <label className="label" style={{ marginBottom: 0 }}>Message *{missingDot(!message.trim())}</label>
             <button type="button" onClick={insertTemplate} className="text-xs text-primary-600 hover:underline font-medium">
               Insert template
             </button>
@@ -553,7 +565,7 @@ export function QuickApply() {
         {/* Uploads */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="label">CV * <span className="text-gray-400 font-normal">(PDF/DOC, max 10 MB)</span></label>
+            <label className="label">CV * <span className="text-gray-400 font-normal">(PDF/DOC, max 10 MB)</span>{missingDot(!cvFile)}</label>
             <input
               ref={cvRef}
               type="file"
