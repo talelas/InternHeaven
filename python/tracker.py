@@ -15,7 +15,7 @@ import uuid
 _APP_ROOT = Path(__file__).resolve().parent.parent
 TRACKER_FILE = os.environ.get("TRACKER_FILE") or str(_APP_ROOT / "tracker.xlsx")
 JOBS_DIR = Path(os.environ.get("JOBS_DIR") or (_APP_ROOT / "jobs"))
-OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR") or (_APP_ROOT / "output"))
+OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR") or os.environ.get("OUTPUT_DIR_PATH") or (_APP_ROOT / "output"))
 
 
 COLUMNS = [
@@ -352,7 +352,10 @@ def export_to_csv(output_path: str = None) -> str:
     import csv
     
     if output_path is None:
-        output_path = f"applications_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        # Exports are generated data: always write into the output dir,
+        # never the process CWD (which may be inside the git repo).
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        output_path = str(OUTPUT_DIR / f"applications_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
     
     records = get_all_applications()
     

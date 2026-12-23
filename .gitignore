@@ -9,6 +9,8 @@ __pycache__/
 .env
 data/
 tracker.xlsx
+applications_export_*.csv
+**/applications_export_*.csv
 output/*
 !output/.gitkeep
 jobs/*

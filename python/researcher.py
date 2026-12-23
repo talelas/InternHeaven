@@ -178,7 +178,8 @@ async def _search_serpapi(company: str) -> CompanyResearch:
                 text = " ".join(snippets)
 
                 # Extract info from snippets (+ knowledge graph fallbacks)
-                size = _extract_company_size(text) or (str(kg["employees"]) if isinstance(kg, dict) and kg.get("employees") else None)
+                kg_employees = kg.get("employees") if isinstance(kg, dict) else None
+                size = _extract_company_size(text) or (str(kg_employees) if isinstance(kg_employees, (str, int)) and str(kg_employees).strip() else None)
                 sector = _extract_sector(text) or (str(kg["type"]) if isinstance(kg, dict) and kg.get("type") else None)
                 tech_stack = _extract_tech_stack(text)
 
@@ -205,15 +206,22 @@ async def _search_serpapi(company: str) -> CompanyResearch:
 
 
 def _extract_company_size(text: str) -> Optional[str]:
+    # Order matters: ranges and thousand-separated numbers first, so that
+    # "10,000+ employees" never degrades to the bogus fragment "000 employees"
+    # and "11-50 employees" never truncates to just "50 employees".
     patterns = [
-        r"(\d+[\+,]?\s*(?:employees|people|staff))",
-        r"(company size[:\s]*(\d+))",
-        r"(\d{2,6}\s*(?:employees|people))"
+        r"(\d[\d,]*\s*(?:-|–|—|\bto\b)\s*\d[\d,]*\s*(?:employees|people|staff))",
+        r"(\d{1,3}(?:,\d{3})+(?:\+)?\s*(?:employees|people|staff))",
+        r"(\d+\+?\s*(?:employees|people|staff))",
+        r"(company size[:\s]*(\d[\d,]*\+?))",
     ]
     for pattern in patterns:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            return match.group(1)
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            value = re.sub(r"\s+", " ", match.group(1)).replace("–", "-").replace("—", "-").strip()
+            # ignore implausible fragments (e.g. a lone "0 employees") and keep scanning
+            digits = re.sub(r"\D", "", value)
+            if digits and int(digits) >= 2:
+                return value
     return None
 
 

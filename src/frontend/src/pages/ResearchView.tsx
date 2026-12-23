@@ -295,7 +295,7 @@ export function ResearchView() {
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-gray-600">Company Size</span>
-                  <span className="font-medium">{research.company.size}</span>
+                  <span className="font-medium">{research.company.size || 'Not reported'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600">Sector</span>
@@ -356,7 +356,7 @@ export function ResearchView() {
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-gray-600">Size</dt>
-                    <dd className="font-medium">{research.company.size}</dd>
+                    <dd className="font-medium">{research.company.size || 'Not reported'}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-gray-600">Sector</dt>
