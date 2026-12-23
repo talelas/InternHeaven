@@ -43,6 +43,7 @@ function buildTemplate(roleVal: string, companyVal: string, nameVal = ''): strin
 
 interface ParsedPosting {
   email: string
+  cc: string
   name: string
   company: string
   role: string
@@ -54,10 +55,21 @@ function parsePosting(raw: string): ParsedPosting {
   const text = raw || ''
   const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
 
-  const emails = (text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
+  // Cc addresses first, so they are never mistaken for the main recipient
+  let ccAddrs: string[] = []
+  const ccM = text.match(/(?:^|\n)\s*(?:cc|en copie)\s*:\s*([^\n]{3,200})/i)
+  if (ccM) {
+    ccAddrs = (ccM[1].match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
+      .map((e) => e.replace(/[.,;:]+$/, ''))
+  }
+  const ccSet = new Set(ccAddrs.map((e) => e.toLowerCase()))
+
+  const allEmails = (text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
     .map((e) => e.replace(/[.,;:]+$/, ''))
     .filter((e) => !/\.(png|jpe?g|gif|svg|webp)$/i.test(e))
+  const emails = allEmails.filter((e) => !ccSet.has(e.toLowerCase()))
   const email = emails.find((e) => /hr|recruit|career|talent|job|hiring|apply|application|contact/i.test(e.split('@')[0])) || emails[0] || ''
+  const cc = ccAddrs.filter((e) => e.toLowerCase() !== email.toLowerCase()).join(', ')
 
   const urls = (text.match(/https?:\/\/[^\s<>"')]+/g) || []).map(cleanUrlToken)
   const url = urls.find((u) => /apply|career|job|posting|position/i.test(u)) || urls[0] || ''
@@ -115,7 +127,7 @@ function parsePosting(raw: string): ParsedPosting {
     if (toM) name = toM[1].trim()
   }
 
-  return { email, name, company, role, location, url }
+  return { email, cc, name, company, role, location, url }
 }
 
 export function QuickApply() {
@@ -124,6 +136,7 @@ export function QuickApply() {
   const coverRef = useRef<HTMLInputElement>(null)
 
   const [toEmail, setToEmail] = useState('')
+  const [ccEmails, setCcEmails] = useState('')
   const [company, setCompany] = useState('')
   const [role, setRole] = useState('')
   const [location, setLocation] = useState('')
@@ -186,6 +199,7 @@ export function QuickApply() {
     const p = parsePosting(text)
     const filled: string[] = []
     if (p.email) { setToEmail(p.email); filled.push('email') }
+    if (p.cc) { setCcEmails(p.cc); filled.push('cc') }
     if (p.name) { setRecipientName(p.name); filled.push('recipient name') }
     if (p.company) { setCompany(p.company); filled.push('company') }
     if (p.role) { setRole(p.role); filled.push('role') }
@@ -221,10 +235,14 @@ export function QuickApply() {
     if (cvError) { toast.error(cvError); return }
     const coverError = validateFile(coverFile, 'Cover letter')
     if (coverError) { toast.error(coverError); return }
+    const ccList = ccEmails.split(/[;,]/).map((a) => a.trim()).filter(Boolean)
+    const badCc = ccList.find((a) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a))
+    if (badCc) { toast.error(`Invalid CC address: ${badCc}`); return }
     if (!canSend) return
 
     const form = new FormData()
     form.append('to_email', toEmail.trim())
+    if (ccList.length) form.append('cc_emails', ccList.join(', '))
     form.append('company', company.trim())
     form.append('role', role.trim())
     form.append('message', message.trim())
@@ -255,7 +273,7 @@ export function QuickApply() {
   }
 
   const resetForm = () => {
-    setToEmail(''); setCompany(''); setRole(''); setLocation(''); setJobUrl('')
+    setToEmail(''); setCcEmails(''); setCompany(''); setRole(''); setLocation(''); setJobUrl('')
     setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText(''); autoSubjectRef.current = ''; autoMessageRef.current = ''; setRecipientName(''); setEmailCandidates([])
     if (cvRef.current) cvRef.current.value = ''
     if (coverRef.current) coverRef.current.value = ''
@@ -436,6 +454,16 @@ export function QuickApply() {
               className="input"
             />
           </div>
+          <div className="md:col-span-2">
+            <label className="label">CC <span className="text-gray-400 font-normal">(optional — comma separated, e.g. prof@university.edu, hr@lab.edu)</span></label>
+            <input
+              type="text"
+              value={ccEmails}
+              onChange={(e) => setCcEmails(e.target.value)}
+              placeholder="cc addresses…"
+              className="input"
+            />
+          </div>
         </div>
 
         {/* Message */}
@@ -523,7 +551,7 @@ export function QuickApply() {
               </h3>
               <p className="text-sm text-gray-600 mt-1 break-words">
                 {result.email_success
-                  ? `Sent to ${toEmail}. Tracker status: Applied.`
+                  ? `Sent to ${toEmail}${result.cc?.length ? ` (CC: ${result.cc.join(', ')})` : ''}. Tracker status: Applied.`
                   : `Error: ${result.email?.error || 'unknown'} — fix SMTP in Settings, then resend from this page (your message and file are still here).`}
               </p>
               {result.cv_path && (

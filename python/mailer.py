@@ -2,6 +2,7 @@
 Email sender module using SMTP (Gmail).
 """
 import os
+import re
 import smtplib
 import ssl
 from email.mime.text import MIMEText
@@ -18,6 +19,25 @@ import ssl
 import json
 
 
+def _parse_cc(value) -> List[str]:
+    """Normalize CC input (list or comma/semicolon-separated string) to a clean list."""
+    if not value:
+        return []
+    parts = re.split(r"[;,]", value) if isinstance(value, str) else list(value)
+    seen: set = set()
+    out: List[str] = []
+    for p in parts:
+        addr = str(p).strip().strip("<>").strip()
+        # allow 'Name <a@b.com>' style entries -> keep just the address
+        m = re.search(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", addr)
+        if m:
+            addr = m.group(0)
+        if addr and addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append(addr)
+    return out
+
+
 class EmailSender:
     def __init__(self, config=None):
         self.config = config or {}
@@ -28,13 +48,17 @@ class EmailSender:
         self.from_email = os.getenv("FROM_EMAIL", "")
         self.from_name = os.getenv("FROM_NAME", "Talel Laarif")
     
-    def _create_message(self, to_email: str, subject: str, body: str, 
-                        attachments: List[str] = None, is_html: bool = False) -> MIMEMultipart:
+    def _create_message(self, to_email: str, subject: str, body: str,
+                        attachments: List[str] = None, is_html: bool = False,
+                        cc_emails=None) -> MIMEMultipart:
         """Create email message with attachments."""
-        
+
         msg = MIMEMultipart()
         msg["From"] = f"{self.from_name} <{self.from_email}>"
         msg["To"] = to_email
+        cc_list = _parse_cc(cc_emails)
+        if cc_list:
+            msg["Cc"] = ", ".join(cc_list)
         msg["Subject"] = subject
         msg["Date"] = formatdate(localtime=True)
         
@@ -58,14 +82,15 @@ class EmailSender:
         
         return msg
     
-    def send_sync(self, to_email: str, subject: str, body: str, 
-                  attachments: List[str] = None, is_html: bool = False) -> Dict[str, Any]:
+    def send_sync(self, to_email: str, subject: str, body: str,
+                  attachments: List[str] = None, is_html: bool = False,
+                  cc_emails=None) -> Dict[str, Any]:
         """Send email synchronously using smtplib."""
-        
+
         if not self.smtp_user or not self.smtp_pass:
             return {"success": False, "error": "SMTP credentials not configured"}
-        
-        msg = self._create_message(to_email, self.config.get("subject", ""), body, attachments, is_html=False)
+
+        msg = self._create_message(to_email, self.config.get("subject", ""), body, attachments, is_html=False, cc_emails=cc_emails)
         msg["Subject"] = self.config.get("subject", "Application")
         
         try:
@@ -84,9 +109,9 @@ class EmailSender:
             return {"success": False, "error": str(e)}
 
 
-async def send_email_async(to_email: str, subject: str, body: str, 
+async def send_email_async(to_email: str, subject: str, body: str,
                            attachments: List[str] = None, is_html: bool = False,
-                           config: dict = None) -> Dict[str, Any]:
+                           config: dict = None, cc_emails=None) -> Dict[str, Any]:
     """Send email asynchronously using aiosmtplib."""
     
     config = config or {}
@@ -100,12 +125,16 @@ async def send_email_async(to_email: str, subject: str, body: str,
     if not smtp_user or not smtp_pass:
         return {"success": False, "error": "SMTP credentials not configured"}
     
+    cc_list = _parse_cc(cc_emails)
+
     msg = MIMEMultipart()
     msg["From"] = f"{from_name} <{from_email}>"
     msg["To"] = to_email
+    if cc_list:
+        msg["Cc"] = ", ".join(cc_list)
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
-    
+
     msg.attach(MIMEText(body, "plain", "utf-8"))
     
     if attachments:
@@ -125,7 +154,8 @@ async def send_email_async(to_email: str, subject: str, body: str,
             username=smtp_user,
             password=smtp_pass,
             start_tls=True,
-            validate_certs=True
+            validate_certs=True,
+            recipients=[to_email] + cc_list
         )
         return {"success": True, "message": "Email sent successfully"}
     except Exception as e:
@@ -216,6 +246,7 @@ def send_email(request: Dict[str, Any]) -> Dict[str, Any]:
     body = request.get("body", "")
     attachments = request.get("attachments", [])
     is_html = request.get("is_html", False)
+    cc_emails = request.get("cc", request.get("cc_emails"))
     
     if not to_email or not subject or not body:
         return {"success": False, "error": "Missing required fields: to, subject, body"}
@@ -226,7 +257,8 @@ def send_email(request: Dict[str, Any]) -> Dict[str, Any]:
             subject=request["subject"],
             body=request["body"],
             attachments=request.get("attachments", []),
-            is_html=request.get("is_html", False)
+            is_html=request.get("is_html", False),
+            cc_emails=cc_emails
         ))
     except RuntimeError:
         loop = asyncio.new_event_loop()
@@ -237,7 +269,8 @@ def send_email(request: Dict[str, Any]) -> Dict[str, Any]:
                 subject=request["subject"],
                 body=request["body"],
                 attachments=request.get("attachments", []),
-                is_html=request.get("is_html", False)
+                is_html=request.get("is_html", False),
+                cc_emails=cc_emails
             ))
         finally:
             loop.close()

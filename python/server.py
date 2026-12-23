@@ -458,6 +458,7 @@ def _validate_and_save_upload(upload: UploadFile, dest_dir: Path, label: str, fa
 @app.post("/api/quick_apply")
 def quick_apply_endpoint(
     to_email: str = Form(...),
+    cc_emails: str = Form(""),
     company: str = Form(""),
     role: str = Form(""),
     recipient_name: str = Form(""),
@@ -485,6 +486,10 @@ def quick_apply_endpoint(
             subject = "Application"
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to_email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address")
+    cc_list = [a.strip() for a in re.split(r"[;,]", cc_emails or "") if a.strip()]
+    for addr in cc_list:
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", addr):
+            raise HTTPException(status_code=400, detail=f"Invalid CC address: {addr}")
     if not message:
         raise HTTPException(status_code=400, detail="Message is required")
 
@@ -513,6 +518,7 @@ def quick_apply_endpoint(
     attachments = [str(cv_path)] + ([str(cover_path)] if cover_path else [])
     email_result = mailer.send_email({
         "to": to_email,
+        "cc": cc_list,
         "subject": subject,
         "body": message,
         "attachments": attachments,
@@ -521,6 +527,8 @@ def quick_apply_endpoint(
     today = date.today().isoformat()
     app_id = str(uuid.uuid4())
     notes = f"Quick Apply email to {to_email}. Subject: {subject}"
+    if cc_list:
+        notes += f" CC: {', '.join(cc_list)}"
     if not email_ok:
         notes += f" | Email FAILED: {str(email_result.get('error', ''))[:200]}"
     tracker.save_application({
@@ -546,6 +554,7 @@ def quick_apply_endpoint(
     return {
         "success": email_ok,
         "email_success": email_ok,
+        "cc": cc_list,
         "email": email_result,
         "tracker_saved": True,
         "application_id": app_id,
