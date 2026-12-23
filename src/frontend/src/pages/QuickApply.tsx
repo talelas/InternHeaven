@@ -210,6 +210,11 @@ export function QuickApply() {
   // while text the user edited manually is preserved.
   const autoSubjectRef = useRef('')
   const autoMessageRef = useRef('')
+  // Same tracking for the addressing fields (email/CC): a new paste refreshes
+  // them, and a paste WITHOUT them clears the stale auto-filled value instead
+  // of silently keeping the previous recipient/CC.
+  const autoEmailRef = useRef('')
+  const autoCcRef = useRef('')
 
   const handleFindEmail = async () => {
     if (!recipientName.trim()) {
@@ -239,8 +244,22 @@ export function QuickApply() {
     }
     const p = parsePosting(text)
     const filled: string[] = []
-    if (p.email) { setToEmail(p.email); filled.push('email') }
-    if (p.cc) { setCcEmails(p.cc); filled.push('cc') }
+    // Addressing fields: refresh on each paste; clear stale auto-filled
+    // values when the new paste has none (manual edits are preserved).
+    if (p.email) {
+      if (!toEmail.trim() || toEmail === autoEmailRef.current) {
+        setToEmail(p.email); autoEmailRef.current = p.email; filled.push('email')
+      }
+    } else if (autoEmailRef.current && toEmail === autoEmailRef.current) {
+      setToEmail(''); autoEmailRef.current = ''; filled.push('email (cleared)')
+    }
+    if (p.cc) {
+      if (!ccEmails.trim() || ccEmails === autoCcRef.current) {
+        setCcEmails(p.cc); autoCcRef.current = p.cc; filled.push('cc')
+      }
+    } else if (autoCcRef.current && ccEmails === autoCcRef.current) {
+      setCcEmails(''); autoCcRef.current = ''; filled.push('cc (cleared)')
+    }
     if (p.name) { setRecipientName(p.name); filled.push('recipient name') }
     if (p.company) { setCompany(p.company); filled.push('company') }
     if (p.role) { setRole(p.role); filled.push('role') }
@@ -321,7 +340,7 @@ export function QuickApply() {
 
   const resetForm = () => {
     setToEmail(''); setCcEmails(''); setCompany(''); setRole(''); setLocation(''); setJobUrl('')
-    setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText(''); autoSubjectRef.current = ''; autoMessageRef.current = ''; setRecipientName(''); setEmailCandidates([])
+    setSubject(''); setMessage(''); setCvFile(null); setCoverFile(null); setResult(null); setPasteText(''); autoSubjectRef.current = ''; autoMessageRef.current = ''; autoEmailRef.current = ''; autoCcRef.current = ''; setRecipientName(''); setEmailCandidates([])
     if (cvRef.current) cvRef.current.value = ''
     if (coverRef.current) coverRef.current.value = ''
   }
