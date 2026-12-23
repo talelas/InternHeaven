@@ -141,15 +141,15 @@ function parsePosting(raw: string): ParsedPosting {
     if (best) location = best
   }
 
-  // Body: only for full-email pastes (explicit Subject/Objet header) — take
-  // everything from the greeting line onward (signature included).
+  // Body: for full-email pastes — take everything from the greeting line
+  // onward (signature included). Requires a Subject/Objet header OR a
+  // recognisable closing, so plain job postings never become the message.
   let body = ''
-  if (subject) {
-    const gIdx = text.search(/(?:^|\n)\s*(?:Dear|Bonjour|Hello|Hi|Salut|Bonsoir)\s+/i)
-    if (gIdx >= 0) {
-      const cand = text.slice(gIdx).trim()
-      if (cand.length > 40) body = cand
-    }
+  const gIdx = text.search(/(?:^|\n)\s*(?:Dear|Bonjour|Hello|Hi|Salut|Bonsoir)\s+/i)
+  if (gIdx >= 0) {
+    const cand = text.slice(gIdx).trim()
+    const hasClosing = /(best regards|kind regards|warm regards|cordialement|bien cordialement|regards,)/i.test(cand)
+    if (cand.length > 40 && (subject || hasClosing)) body = cand
   }
 
   let name = ''
@@ -277,7 +277,9 @@ export function QuickApply() {
       autoSubjectRef.current = newSubject
       filled.push(p.subject ? 'subject (from email header)' : 'subject')
     }
-    if (p.body && (!message.trim() || message === autoMessageRef.current)) {
+    if (p.body) {
+      // A pasted email body always wins: pasting (or clicking Auto-fill) is an
+      // explicit request to use the new content — never keep the old message.
       setMessage(p.body)
       autoMessageRef.current = p.body
       filled.push('message (from email body)')
