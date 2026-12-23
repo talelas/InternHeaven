@@ -238,9 +238,10 @@ export function JobInput() {
         user_context: userContext
       })
       
-      // Save to tracker
+      // Save to tracker (same id used for research/CV pages below)
+      const appId = fetchedJob?.id || crypto.randomUUID()
       const saveResult = await api.saveApplication({
-        id: crypto.randomUUID(),
+        id: appId,
         date_applied: new Date().toISOString().split('T')[0],
         company: fetchedJob?.company || jobData.company,
         role: fetchedJob?.title || jobData.title,
@@ -256,7 +257,7 @@ export function JobInput() {
         throw new Error(saveResult.error || 'Failed to save application')
       }
 
-      const researchId = fetchedJob?.id || crypto.randomUUID()
+      const researchId = appId
       try {
         sessionStorage.setItem('pendingJob', JSON.stringify({ ...jobToSave, id: researchId, user_context: userContext }))
       } catch { /* ignore */ }

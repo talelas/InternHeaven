@@ -555,6 +555,14 @@ def tailor_cv(request: Dict[str, Any]) -> Dict[str, Any]:
         print(f"OpenCode tailoring failed, using fallback: {e}")
         result = _fallback_tailoring(request)
 
+    # Guarantee the identity block: models often omit personal_info, and the
+    # frontend must never fall back to demo data for the user's identity.
+    pi = dict(result.get("personal_info") or {})
+    for key, value in asdict(PersonalInfo()).items():
+        if value and not pi.get(key):
+            pi[key] = value
+    result["personal_info"] = pi
+
     # Guarantee a company-correct cover letter: generate one whenever the
     # tailored result lacks it (or names the wrong company, e.g. template
     # text), so demo/placeholder letters can never leak into output.

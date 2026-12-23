@@ -144,15 +144,6 @@ export function ResearchView() {
     }
   }
 
-  const tabs = [
-    { id: 'overview', label: 'Overview', icon: 'Sparkles' },
-    { id: 'company', label: 'Company', icon: 'Building2' },
-    { id: 'contacts', label: 'Contacts', icon: 'Users' },
-    { id: 'projects', label: 'Projects', icon: 'FlaskConical' },
-    { id: 'tech', label: 'Tech Stack', icon: 'Code' },
-    { id: 'contacts', label: 'Contacts', icon: 'Users' }
-  ]
-
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-3">
@@ -235,14 +226,6 @@ export function ResearchView() {
       </div>
     )
   }
-
-  const tabsConfig = [
-    { id: 'overview', label: 'Overview', icon: Sparkles },
-    { id: 'company', label: 'Company', icon: Building2 },
-    { id: 'contacts', label: 'Contacts', icon: Users },
-    { id: 'projects', label: 'Projects', icon: FlaskConical },
-    { id: 'tech', label: 'Tech Stack', icon: Code },
-  ]
 
   return (
     <div className="space-y-6 animate-in">
