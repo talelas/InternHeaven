@@ -44,6 +44,7 @@ function buildTemplate(roleVal: string, companyVal: string, nameVal = ''): strin
 interface ParsedPosting {
   email: string
   cc: string
+  subject: string
   name: string
   company: string
   role: string
@@ -55,35 +56,55 @@ function parsePosting(raw: string): ParsedPosting {
   const text = raw || ''
   const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
 
-  // Cc addresses first, so they are never mistaken for the main recipient
-  let ccAddrs: string[] = []
-  const ccM = text.match(/(?:^|\n)\s*(?:cc|en copie)\s*:\s*([^\n]{3,200})/i)
-  if (ccM) {
-    ccAddrs = (ccM[1].match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
-      .map((e) => e.replace(/[.,;:]+$/, ''))
+  // Email headers first (EN + FR): To/À, Cc, Subject/Objet — explicit labels
+  // always win over heuristics, and Cc addresses are never the main recipient.
+  const headerValue = (labels: string[]): string => {
+    const m = text.match(new RegExp(`(?:^|\\n)\\s*(?:${labels.join('|')})\\s*:\\s*([^\\n]{1,300})`, 'i'))
+    return m ? m[1].trim() : ''
   }
-  const ccSet = new Set(ccAddrs.map((e) => e.toLowerCase()))
+  const extractEmails = (s: string): string[] =>
+    (s.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []).map((e) => e.replace(/[.,;:]+$/, ''))
 
-  const allEmails = (text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [])
-    .map((e) => e.replace(/[.,;:]+$/, ''))
-    .filter((e) => !/\.(png|jpe?g|gif|svg|webp)$/i.test(e))
+  const toLine = headerValue(['to', 'à', 'destinataire'])
+  const toLineAddrs = extractEmails(toLine)
+  const ccAddrs = extractEmails(headerValue(['cc', 'en copie']))
+  const subject = headerValue(['objet', 'subject']).slice(0, 200)
+
+  const ccSet = new Set(ccAddrs.map((e) => e.toLowerCase()))
+  const allEmails = extractEmails(text).filter((e) => !/\.(png|jpe?g|gif|svg|webp)$/i.test(e))
   const emails = allEmails.filter((e) => !ccSet.has(e.toLowerCase()))
-  const email = emails.find((e) => /hr|recruit|career|talent|job|hiring|apply|application|contact/i.test(e.split('@')[0])) || emails[0] || ''
+  const email =
+    toLineAddrs.find((e) => !ccSet.has(e.toLowerCase())) ||
+    emails.find((e) => /hr|recruit|career|talent|job|hiring|apply|application|contact/i.test(e.split('@')[0])) ||
+    emails[0] || ''
   const cc = ccAddrs.filter((e) => e.toLowerCase() !== email.toLowerCase()).join(', ')
 
   const urls = (text.match(/https?:\/\/[^\s<>"')]+/g) || []).map(cleanUrlToken)
   const url = urls.find((u) => /apply|career|job|posting|position/i.test(u)) || urls[0] || ''
 
   let role = ''
-  const labeledRole = text.match(/(?:job\s*)?title\s*[:\-]\s*([^\n]{3,90})/i) || text.match(/(?:position|role)\s*[:\-]\s*([^\n]{3,90})/i)
+  const labeledRole =
+    text.match(/(?:job\s*)?title\s*[:\-]\s*([^\n]{3,90})/i) ||
+    text.match(/(?:position|role|poste|intitulé(?:\s+du\s+poste)?|titre(?:\s+du\s+poste)?)\s*[:\-]\s*([^\n]{3,90})/i)
   if (labeledRole) role = labeledRole[1]
   if (!role) {
-    const m = text.match(/(?:hiring|looking for|seeking|recruiting)(?:\s+for)?\s+(?:a|an|the)?\s*([^\n.,:;]{3,90})/i)
-    if (m) role = m[1].split(/\s+(?:at|with|to join|to work|to be)\s+/i)[0]
+    const m = text.match(/(?:hiring|looking for|seeking|recruiting|recrute|recherche)(?:\s+for)?\s+(?:a|an|the|un|une)?\s*([^\n.,:;]{3,90})/i)
+    if (m) role = m[1].split(/\s+(?:at|with|to join|to work|to be|chez|pour)\s+/i)[0]
   }
   if (!role) {
-    const cand = lines.slice(0, 14).find((l) => /(intern|software|developer|engineer|data|frontend|backend|full.?stack|devops|analyst|scientist)/i.test(l) && !l.includes('@') && !l.includes('http'))
+    // skip header lines (they carry labels, not the role itself)
+    const cand = lines.slice(0, 14).find(
+      (l) =>
+        /(intern|software|developer|engineer|data|frontend|backend|full.?stack|devops|analyst|scientist|stage|alternance|apprenti)/i.test(l) &&
+        !l.includes('@') && !l.includes('http') &&
+        !/^(objet|subject|to|à|cc|de|from|destinataire)\s*:/i.test(l),
+    )
     if (cand) role = cand
+  }
+  if (!role && subject) {
+    // e.g. subject "Stage/Alternance 2027 — ..." or "... — Talel Laarif"
+    const firstSeg = subject.split('—')[0].trim()
+    if (/(stage|alternance|intern|emploi|poste)/i.test(firstSeg) && firstSeg.length <= 60) role = firstSeg
   }
   role = role.replace(/^[-*•\s]+/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 90)
 
@@ -99,7 +120,7 @@ function parsePosting(raw: string): ParsedPosting {
     if (m) company = m[1].trim()
   }
   if (!company) {
-    const root = (email.split('@')[1] || url.replace(/^https?:\/\//, '').split('/')[0].split('.')[0] || '')
+    const root = (email.split('@')[1]?.split('.')[0] || url.replace(/^https?:\/\//, '').split('/')[0].split('.')[0] || '')
     if (root && !/^(gmail|yahoo|outlook|hotmail|proton|icloud)$/i.test(root)) {
       company = root.charAt(0).toUpperCase() + root.slice(1)
     }
@@ -120,14 +141,22 @@ function parsePosting(raw: string): ParsedPosting {
   }
 
   let name = ''
-  const dearM = text.match(/Dear\s+(?:Professor|Prof\.|Dr\.|Mr\.|Mrs\.|Ms\.|Mme|M\.)\s+([A-ZÀ-Ÿ][^\n,]{1,50})/)
-  if (dearM) name = dearM[1].trim().replace(/\.$/, '')
+  // Greeting: Dear/Bonjour/Hello… (with or without a title)
+  const greetM = text.match(
+    /(?:Dear|Bonjour|Hello|Hi|Salut|Bonsoir)\s+(?:(?:Professor|Prof\.|Dr\.|Mr\.|Mrs\.|Ms\.|Mme|M\.|Monsieur|Madame|Professeur)\s+)?([A-ZÀ-Ÿ][^\n,;:!]{1,50}?)(?:,|!|\n|$)/,
+  )
+  if (greetM) name = greetM[1].trim().replace(/\.$/, '')
+  if (!name) {
+    // "To: Name <a@b>" / "À : Name <a@b>" on a header line
+    const toM = toLine.match(/^([^<\n]{2,60}?)\s*</)
+    if (toM && !extractEmails(toM[1]).length) name = toM[1].trim()
+  }
   if (!name) {
     const toM = text.match(/(?:^|\n)\s*(?:To|À)\s*:\s*([A-ZÀ-Ÿ][^\n<]{1,50}?)\s*</)
     if (toM) name = toM[1].trim()
   }
 
-  return { email, cc, name, company, role, location, url }
+  return { email, cc, subject, name, company, role, location, url }
 }
 
 export function QuickApply() {
@@ -207,11 +236,13 @@ export function QuickApply() {
     if (p.url) { setJobUrl(p.url); filled.push('job URL') }
     const finalRole = p.role || role.trim()
     const finalCompany = p.company || company.trim()
-    const newSubject = finalRole && finalCompany ? `Application for ${finalRole} - ${finalCompany}` : ''
+    // Explicit header subject (Objet:/Subject:) wins; otherwise derive one
+    const newSubject =
+      p.subject || (finalRole && finalCompany ? `Application for ${finalRole} - ${finalCompany}` : '')
     if (newSubject && (!subject.trim() || subject === autoSubjectRef.current)) {
       setSubject(newSubject)
       autoSubjectRef.current = newSubject
-      filled.push('subject')
+      filled.push(p.subject ? 'subject (from email header)' : 'subject')
     }
     if ((finalRole || finalCompany) && (!message.trim() || message === autoMessageRef.current)) {
       const tpl = buildTemplate(finalRole, finalCompany, p.name || recipientName)

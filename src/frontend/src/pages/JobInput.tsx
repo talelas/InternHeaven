@@ -69,14 +69,21 @@ function parseManualPosting(raw: string): ParsedManualPosting {
   else if (/glassdoor/i.test(url)) source = 'Glassdoor'
 
   let title = ''
-  const labeledTitle = text.match(/(?:job\s*)?title\s*[:\-]\s*([^\n]{3,90})/i) || text.match(/(?:position|role)\s*[:\-]\s*([^\n]{3,90})/i)
+  const labeledTitle =
+    text.match(/(?:job\s*)?title\s*[:\-]\s*([^\n]{3,90})/i) ||
+    text.match(/(?:position|role|poste|intitulé(?:\s+du\s+poste)?|titre(?:\s+du\s+poste)?)\s*[:\-]\s*([^\n]{3,90})/i)
   if (labeledTitle) title = labeledTitle[1]
   if (!title) {
-    const m = text.match(/(?:hiring|looking for|seeking|recruiting)(?:\s+for)?\s+(?:a|an|the)?\s*([^\n.,:;]{3,90})/i)
-    if (m) title = m[1].split(/\s+(?:at|with|to join|to work|to be)\s+/i)[0]
+    const m = text.match(/(?:hiring|looking for|seeking|recruiting|recrute|recherche)(?:\s+for)?\s+(?:a|an|the|un|une)?\s*([^\n.,:;]{3,90})/i)
+    if (m) title = m[1].split(/\s+(?:at|with|to join|to work|to be|chez|pour)\s+/i)[0]
   }
   if (!title) {
-    const cand = lines.slice(0, 14).find((l) => /(intern|stage|software|developer|engineer|data|frontend|backend|full.?stack|devops|analyst|scientist|optimisation|optimization)/i.test(l) && !l.includes('@') && !l.includes('http'))
+    const cand = lines.slice(0, 14).find(
+      (l) =>
+        /(intern|stage|alternance|software|developer|engineer|data|frontend|backend|full.?stack|devops|analyst|scientist|optimisation|optimization)/i.test(l) &&
+        !l.includes('@') && !l.includes('http') &&
+        !/^(objet|subject|to|à|cc|de|from|destinataire)\s*:/i.test(l),
+    )
     if (cand) title = cand
   }
   title = title.replace(/^[-*•\s]+/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 90)
