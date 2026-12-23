@@ -145,7 +145,7 @@ function parsePosting(raw: string): ParsedPosting {
   // onward (signature included). Requires a Subject/Objet header OR a
   // recognisable closing, so plain job postings never become the message.
   let body = ''
-  const gIdx = text.search(/(?:^|\n)\s*(?:Dear|Bonjour|Hello|Hi|Salut|Bonsoir)\s+/i)
+  const gIdx = text.search(/(?:^|\n)\s*(?:Dear|Bonjour|Hello|Hi|Salut|Bonsoir)(?:\s|,|!|:)/i)
   if (gIdx >= 0) {
     const cand = text.slice(gIdx).trim()
     const hasClosing = /(best regards|kind regards|warm regards|cordialement|bien cordialement|regards,)/i.test(cand)
