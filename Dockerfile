@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# CV Pipeline v1.1.0 — single-image web app (FastAPI serves API + built frontend)
+# CV Pipeline v1.2.0 — single-image web app (FastAPI serves API + built frontend)
 
 # ---------------------------------------------------------------- frontend build
 FROM node:22-alpine AS frontend

@@ -54,7 +54,7 @@ try:
 except Exception:
     pass
 
-app = FastAPI(title="CV Pipeline", version="1.1.0")
+app = FastAPI(title="CV Pipeline", version="1.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -104,7 +104,7 @@ def _config_dict() -> Dict[str, Any]:
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
-    return {"status": "ok", "version": "1.1.0"}
+    return {"status": "ok", "version": "1.2.0"}
 
 
 @app.get("/api/config")

@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    image: cv-pipeline:1.1.0
+    image: cv-pipeline:1.2.0
     container_name: cv-pipeline
     ports:
       - "8000:8000"
