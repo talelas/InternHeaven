@@ -45,6 +45,7 @@ interface ParsedPosting {
   email: string
   cc: string
   subject: string
+  body: string
   name: string
   company: string
   role: string
@@ -140,6 +141,17 @@ function parsePosting(raw: string): ParsedPosting {
     if (best) location = best
   }
 
+  // Body: only for full-email pastes (explicit Subject/Objet header) — take
+  // everything from the greeting line onward (signature included).
+  let body = ''
+  if (subject) {
+    const gIdx = text.search(/(?:^|\n)\s*(?:Dear|Bonjour|Hello|Hi|Salut|Bonsoir)\s+/i)
+    if (gIdx >= 0) {
+      const cand = text.slice(gIdx).trim()
+      if (cand.length > 40) body = cand
+    }
+  }
+
   let name = ''
   // Greeting: Dear/Bonjour/Hello… (with or without a title)
   const greetM = text.match(
@@ -156,7 +168,7 @@ function parsePosting(raw: string): ParsedPosting {
     if (toM) name = toM[1].trim()
   }
 
-  return { email, cc, subject, name, company, role, location, url }
+  return { email, cc, subject, body, name, company, role, location, url }
 }
 
 export function QuickApply() {
@@ -244,7 +256,11 @@ export function QuickApply() {
       autoSubjectRef.current = newSubject
       filled.push(p.subject ? 'subject (from email header)' : 'subject')
     }
-    if ((finalRole || finalCompany) && (!message.trim() || message === autoMessageRef.current)) {
+    if (p.body && (!message.trim() || message === autoMessageRef.current)) {
+      setMessage(p.body)
+      autoMessageRef.current = p.body
+      filled.push('message (from email body)')
+    } else if ((finalRole || finalCompany) && (!message.trim() || message === autoMessageRef.current)) {
       const tpl = buildTemplate(finalRole, finalCompany, p.name || recipientName)
       setMessage(tpl)
       autoMessageRef.current = tpl
