@@ -157,6 +157,9 @@ export function JobInput() {
   const [fetchedJob, setFetchedJob] = useState<JobDetails | null>(null)
   const [showPreview, setShowPreview] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [skipResearch, setSkipResearch] = useState<boolean>(() => {
+    try { return localStorage.getItem('cvp_skip_research') === '1' } catch { return false }
+  })
   const [userContext, setUserContext] = useState('')
   const [pasteText, setPasteText] = useState('')
 
@@ -253,13 +256,19 @@ export function JobInput() {
         throw new Error(saveResult.error || 'Failed to save application')
       }
 
-      toast.success('Application saved! Redirecting to research...')
-      void notify('Application saved', 'Redirecting to research...')
       const researchId = fetchedJob?.id || crypto.randomUUID()
       try {
         sessionStorage.setItem('pendingJob', JSON.stringify({ ...jobToSave, id: researchId, user_context: userContext }))
       } catch { /* ignore */ }
-      navigate(`/research/${researchId}`)
+      if (skipResearch) {
+        toast.success('Application saved! Redirecting to CV (research skipped)...')
+        void notify('Application saved', 'Redirecting to CV (research skipped)')
+        navigate(`/cv-preview/${researchId}`)
+      } else {
+        toast.success('Application saved! Redirecting to research...')
+        void notify('Application saved', 'Redirecting to research...')
+        navigate(`/research/${researchId}`)
+      }
     } catch (error) {
       toast.error('Failed to save application')
       console.error(error)
@@ -522,30 +531,51 @@ I have a referral from a current employee. I want to highlight my distributed sy
       </div>
 
       {/* Actions */}
-      <div className="flex justify-end gap-4 pt-4 border-t border-gray-200">
-        <button
-          onClick={() => window.history.back()}
-          className="btn-secondary"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={handleSave}
-          disabled={saving || (!fetchedJob && (!jobData.title?.trim() || !jobData.company?.trim()))}
-          className="btn-primary"
-        >
-          {saving ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <CheckCircle className="w-4 h-4 mr-2" />
-              {fetchedJob ? 'Continue to Research' : 'Save & Research'}
-            </>
-          )}
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-gray-200">
+        <label className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={skipResearch}
+            onChange={(e) => {
+              setSkipResearch(e.target.checked)
+              try { localStorage.setItem('cvp_skip_research', e.target.checked ? '1' : '0') } catch { /* ignore */ }
+            }}
+            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          />
+          <span>
+            <strong>Skip company research</strong> <span className="text-gray-400">(optional — no SerpAPI / LinkedIn scraping)</span>
+            <span className="block text-xs text-gray-500 mt-0.5">
+              Go straight to the CV page after saving. Remembered for next time — uncheck to research again.
+            </span>
+          </span>
+        </label>
+        <div className="flex gap-4">
+          <button
+            onClick={() => window.history.back()}
+            className="btn-secondary"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving || (!fetchedJob && (!jobData.title?.trim() || !jobData.company?.trim()))}
+            className="btn-primary"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                Saving...
+              </>
+            ) : (
+              <>
+                <CheckCircle className="w-4 h-4 mr-2" />
+                {skipResearch
+                  ? 'Save & Generate CV'
+                  : fetchedJob ? 'Continue to Research' : 'Save & Research'}
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   )

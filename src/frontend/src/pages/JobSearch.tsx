@@ -61,7 +61,9 @@ export function JobSearch() {
     } catch {
       // storage unavailable - research page will ask for manual entry
     }
-    navigate(`/research/${id}`)
+    let skip = false
+    try { skip = localStorage.getItem('cvp_skip_research') === '1' } catch { /* ignore */ }
+    navigate(skip ? `/cv-preview/${id}` : `/research/${id}`)
   }
 
   return (

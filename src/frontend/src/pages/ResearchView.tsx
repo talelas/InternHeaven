@@ -4,7 +4,8 @@ import {
   Building2, Users, Code, Globe, Lightbulb, 
   Mail, Linkedin, Github, ExternalLink,
   Loader2, AlertCircle, CheckCircle, Sparkles,
-  Building, Zap, Database, Server, Cloud, FlaskConical, Target, MessageCircle
+  Building, Zap, Database, Server, Cloud, FlaskConical, Target, MessageCircle,
+  Search, ArrowRight, SkipForward
 } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
@@ -47,7 +48,8 @@ export function ResearchView() {
   const navigate = useNavigate()
   const [research, setResearch] = useState<any>(null)
   const [job, setJob] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [started, setStarted] = useState(false)
   const [activeTab, setActiveTab] = useState<'overview' | 'company' | 'contacts' | 'projects' | 'tech' | 'qa'>('overview')
   const [qaQuestion, setQaQuestion] = useState('')
   const [qaAnswer, setQaAnswer] = useState('')
@@ -80,21 +82,29 @@ export function ResearchView() {
     }
   }
 
+  const readPendingJob = (id: string) => {
+    const saved = sessionStorage.getItem('pendingJob')
+    const parsed = saved ? JSON.parse(saved) : null
+    const jobData = parsed && (parsed.id === id || !parsed.id)
+      ? parsed
+      : { id, title: 'Job', company: '', location: '' }
+    setJob(jobData)
+    return jobData
+  }
+
+  // Research is OPTIONAL and click-to-run: on mount we only read the job
+  // (no SerpAPI / LinkedIn calls) and show the choice panel.
   useEffect(() => {
     if (jobId) {
-      loadResearch(jobId)
+      try { readPendingJob(jobId) } catch { /* ignore */ }
     }
   }, [jobId])
 
   const loadResearch = async (id: string) => {
+    setStarted(true)
     setLoading(true)
     try {
-      const saved = sessionStorage.getItem('pendingJob')
-      const parsed = saved ? JSON.parse(saved) : null
-      const jobData = parsed && (parsed.id === id || !parsed.id)
-        ? parsed
-        : { id, title: 'Job', company: '', location: '' }
-      setJob(jobData)
+      const jobData = readPendingJob(id)
 
       const company = jobData.company || ''
       if (!company) {
@@ -152,12 +162,76 @@ export function ResearchView() {
     )
   }
 
+  if (!research && !started) {
+    // Choice panel: research is optional — skip goes straight to the CV page.
+    return (
+      <div className="space-y-6 animate-in">
+        <div className="mb-6">
+          <div className="flex items-center gap-2 mb-1">
+            {job?.company && <span className="badge badge-primary">{job.company}</span>}
+            {job?.location && <span className="badge badge-gray">{job.location}</span>}
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900">{job?.title || 'Job'}</h1>
+          <p className="text-gray-600 mt-1">
+            {job?.company}{job?.company && job?.location ? ' · ' : ''}{job?.location || ''}
+          </p>
+        </div>
+
+        <div className="card p-6 space-y-4">
+          <h3 className="font-semibold text-gray-900 flex items-center gap-2">
+            <Search className="w-5 h-5 text-primary-600" />
+            Company research is optional
+          </h3>
+          <p className="text-sm text-gray-600">
+            Research looks up the company online (SerpAPI) and scrapes LinkedIn contacts for this
+            application. It can help tailor your CV, but it is not required — skipping goes{' '}
+            <strong>straight to the CV page</strong>.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={() => navigate(`/cv-preview/${jobId}`)}
+              className="btn-primary"
+            >
+              <SkipForward className="w-4 h-4 mr-2" />
+              Skip research — Generate CV
+              <ArrowRight className="w-4 h-4 ml-2" />
+            </button>
+            <button
+              onClick={() => jobId && loadResearch(jobId)}
+              disabled={!job?.company}
+              className="btn-secondary disabled:opacity-50"
+            >
+              <Search className="w-4 h-4 mr-2" />
+              Research company &amp; LinkedIn contacts
+            </button>
+          </div>
+          {!job?.company && (
+            <p className="text-xs text-gray-500">
+              No company found for this job, so research is unavailable — add it in Add Job, or just skip to the CV.
+            </p>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   if (!research) {
     return (
       <div className="text-center py-12">
         <AlertCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
         <h3 className="text-lg font-medium text-gray-900">No research data</h3>
         <p className="text-gray-500 mt-2">Research data not available for this job.</p>
+        <div className="flex flex-wrap justify-center gap-3 mt-5">
+          <button onClick={() => jobId && loadResearch(jobId)} className="btn-secondary">
+            <Search className="w-4 h-4 mr-2" />
+            Try research again
+          </button>
+          <button onClick={() => navigate(`/cv-preview/${jobId}`)} className="btn-primary">
+            <SkipForward className="w-4 h-4 mr-2" />
+            Skip — Generate CV
+            <ArrowRight className="w-4 h-4 ml-2" />
+          </button>
+        </div>
       </div>
     )
   }
